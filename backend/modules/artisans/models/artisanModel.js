@@ -1,128 +1,220 @@
-const express = require("express");
+const mongoose = require("mongoose");
 
-const router = express.Router();
-
-const {
-    protect,
-} = require("../../../middleware/authMiddleware");
-
-const authorize = require("../../../middleware/roleMiddleware");
-
-const ROLES = require("../../../shared/constants/roles");
-
-const {
-    uploadArtisanDocuments,
-} = require("../middleware/artisanDocumentUpload");
-
-const artisanVerificationController = require(
-    "../controllers/artisanVerificationController"
+const documentReviewSchema = new mongoose.Schema(
+    {
+        uploadStatus: {
+            type: String,
+            enum: ["uploaded", "verified", "rejected"],
+            default: "uploaded",
+        },
+        remarks: {
+            type: String,
+            default: null,
+        },
+        reviewedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+        },
+        reviewedAt: {
+            type: Date,
+            default: null,
+        },
+    },
+    {
+        _id: false,
+    }
 );
 
-
-// All routes require authentication
-router.use(protect);
-
-
-// ==========================================
-// ARTISAN ROUTES
-// ==========================================
-
-// Submit / resubmit application
-router.post(
-    "/verification",
-    authorize(ROLES.ARTISAN),
-    uploadArtisanDocuments,
-    artisanVerificationController.submitApplication
+const identityDocumentSchema = new mongoose.Schema(
+    {
+        documentType: {
+            type: String,
+            required: true,
+            trim: true,
+        },
+        storageKey: {
+            type: String,
+            required: true,
+            select: false,
+        },
+        storagePath: {
+            type: String,
+            required: true,
+            select: false,
+        },
+        originalName: {
+            type: String,
+            required: true,
+        },
+        mimeType: {
+            type: String,
+            required: true,
+        },
+        fileSize: {
+            type: Number,
+            required: true,
+        },
+        uploadStatus: documentReviewSchema.path("uploadStatus"),
+        remarks: documentReviewSchema.path("remarks"),
+        reviewedBy: documentReviewSchema.path("reviewedBy"),
+        reviewedAt: documentReviewSchema.path("reviewedAt"),
+    },
+    {
+        _id: false,
+    }
 );
 
-// Get own verification status
-router.get(
-    "/verification/me",
-    authorize(ROLES.ARTISAN),
-    artisanVerificationController.getMyApplication
+const certificateSchema = new mongoose.Schema(
+    {
+        certificateType: {
+            type: String,
+            required: true,
+            trim: true,
+            default: "other",
+        },
+        issuingAuthority: {
+            type: String,
+            trim: true,
+            default: null,
+        },
+        certificateNumber: {
+            type: String,
+            trim: true,
+            default: null,
+        },
+        storageKey: {
+            type: String,
+            required: true,
+            select: false,
+        },
+        storagePath: {
+            type: String,
+            required: true,
+            select: false,
+        },
+        originalName: {
+            type: String,
+            required: true,
+        },
+        mimeType: {
+            type: String,
+            required: true,
+        },
+        fileSize: {
+            type: Number,
+            required: true,
+        },
+        uploadStatus: documentReviewSchema.path("uploadStatus"),
+        remarks: documentReviewSchema.path("remarks"),
+        reviewedBy: documentReviewSchema.path("reviewedBy"),
+        reviewedAt: documentReviewSchema.path("reviewedAt"),
+    },
+    {
+        _id: false,
+    }
 );
 
-
-// ==========================================
-// ADMIN ROUTES
-// ==========================================
-
-// Get all artisan applications
-router.get(
-    "/verification",
-    authorize(ROLES.ADMIN),
-    artisanVerificationController.getAllApplications
+const applicationHistorySchema = new mongoose.Schema(
+    {
+        status: {
+            type: String,
+            enum: [
+                "pending",
+                "approved",
+                "rejected",
+                "resubmission_required",
+            ],
+            required: true,
+        },
+        remarks: {
+            type: String,
+            default: null,
+        },
+        changedAt: {
+            type: Date,
+            required: true,
+            default: Date.now,
+        },
+        changedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+        },
+    },
+    {
+        _id: false,
+    }
 );
 
-// Get a specific artisan application
-router.get(
-    "/verification/:artisanId",
-    authorize(ROLES.ADMIN),
-    artisanVerificationController.getApplicationById
+const artisanSchema = new mongoose.Schema(
+    {
+        user: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            required: true,
+            unique: true,
+            index: true,
+        },
+        craftCategory: {
+            type: String,
+            required: true,
+            trim: true,
+        },
+        village: {
+            type: String,
+            required: true,
+            trim: true,
+        },
+        district: {
+            type: String,
+            required: true,
+            trim: true,
+        },
+        identityDocument: {
+            type: identityDocumentSchema,
+            required: true,
+        },
+        certificates: {
+            type: [certificateSchema],
+            default: [],
+        },
+        verificationStatus: {
+            type: String,
+            enum: [
+                "not_submitted",
+                "pending",
+                "approved",
+                "rejected",
+                "resubmission_required",
+            ],
+            default: "not_submitted",
+        },
+        latestAdminRemarks: {
+            type: String,
+            default: null,
+        },
+        reviewedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+        },
+        reviewedAt: {
+            type: Date,
+            default: null,
+        },
+        verifiedAt: {
+            type: Date,
+            default: null,
+        },
+        applicationHistory: {
+            type: [applicationHistorySchema],
+            default: [],
+        },
+    },
+    {
+        timestamps: true,
+    }
 );
 
-
-// ==========================================
-// ADMIN DOCUMENT ACCESS
-// ==========================================
-
-// Get identity document URL
-router.get(
-    "/verification/:artisanId/documents/identity",
-    authorize(ROLES.ADMIN),
-    artisanVerificationController.getIdentityDocumentUrl
-);
-
-// Get certificate URL
-router.get(
-    "/verification/:artisanId/documents/certificates/:certificateIndex",
-    authorize(ROLES.ADMIN),
-    artisanVerificationController.getCertificateUrl
-);
-
-
-// ==========================================
-// ADMIN DOCUMENT REVIEW
-// ==========================================
-
-// Review identity document
-router.patch(
-    "/verification/:artisanId/documents/identity",
-    authorize(ROLES.ADMIN),
-    artisanVerificationController.reviewIdentityDocument
-);
-
-// Review certificate
-router.patch(
-    "/verification/:artisanId/documents/certificates/:certificateIndex",
-    authorize(ROLES.ADMIN),
-    artisanVerificationController.reviewCertificate
-);
-
-
-// ==========================================
-// ADMIN APPLICATION REVIEW
-// ==========================================
-
-// Approve application
-router.patch(
-    "/verification/:artisanId/approve",
-    authorize(ROLES.ADMIN),
-    artisanVerificationController.approveApplication
-);
-
-// Reject application
-router.patch(
-    "/verification/:artisanId/reject",
-    authorize(ROLES.ADMIN),
-    artisanVerificationController.rejectApplication
-);
-
-// Request resubmission
-router.patch(
-    "/verification/:artisanId/request-resubmission",
-    authorize(ROLES.ADMIN),
-    artisanVerificationController.requestResubmission
-);
-
-module.exports = router;
+module.exports = mongoose.model("Artisan", artisanSchema);
