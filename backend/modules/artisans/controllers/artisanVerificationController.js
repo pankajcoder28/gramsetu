@@ -1,5 +1,7 @@
+const artisanVerificationService = require(
+    "../services/artisanVerificationService"
+);
 
-const artisanVerificationService = require("../services/artisanVerificationService");
 
 // Submit artisan application
 const submitApplication = async (req, res, next) => {
@@ -7,7 +9,8 @@ const submitApplication = async (req, res, next) => {
         const artisan =
             await artisanVerificationService.submitApplication(
                 req.user,
-                req.body
+                req.body,
+                req.files
             );
 
         res.status(201).json({
@@ -19,6 +22,7 @@ const submitApplication = async (req, res, next) => {
         next(error);
     }
 };
+
 
 // Get logged-in artisan's application
 const getMyApplication = async (req, res, next) => {
@@ -36,6 +40,7 @@ const getMyApplication = async (req, res, next) => {
         next(error);
     }
 };
+
 
 // Admin: Get all applications
 const getAllApplications = async (req, res, next) => {
@@ -66,6 +71,7 @@ const getAllApplications = async (req, res, next) => {
     }
 };
 
+
 // Admin: Get one application
 const getApplicationById = async (req, res, next) => {
     try {
@@ -82,6 +88,94 @@ const getApplicationById = async (req, res, next) => {
         next(error);
     }
 };
+
+
+// Admin: Get identity document URL
+const getIdentityDocumentUrl = async (req, res, next) => {
+    try {
+        const result =
+            await artisanVerificationService.getDocumentAccessUrl(
+                req.params.artisanId,
+                "identity"
+            );
+
+        res.status(200).json({
+            success: true,
+            data: result,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+
+// Admin: Get certificate URL
+const getCertificateUrl = async (req, res, next) => {
+    try {
+        const result =
+            await artisanVerificationService.getDocumentAccessUrl(
+                req.params.artisanId,
+                "certificate",
+                req.params.certificateIndex
+            );
+
+        res.status(200).json({
+            success: true,
+            data: result,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+
+// Admin: Review identity document
+const reviewIdentityDocument = async (req, res, next) => {
+    try {
+        const artisan =
+            await artisanVerificationService.reviewDocument(
+                req.params.artisanId,
+                req.user._id,
+                "identity",
+                undefined,
+                req.body.status,
+                req.body.remarks
+            );
+
+        res.status(200).json({
+            success: true,
+            message: "Identity document review completed.",
+            data: artisan,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+
+// Admin: Review certificate
+const reviewCertificate = async (req, res, next) => {
+    try {
+        const artisan =
+            await artisanVerificationService.reviewDocument(
+                req.params.artisanId,
+                req.user._id,
+                "certificate",
+                req.params.certificateIndex,
+                req.body.status,
+                req.body.remarks
+            );
+
+        res.status(200).json({
+            success: true,
+            message: "Certificate review completed.",
+            data: artisan,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 
 // Admin: Approve application
 const approveApplication = async (req, res, next) => {
@@ -103,6 +197,7 @@ const approveApplication = async (req, res, next) => {
     }
 };
 
+
 // Admin: Reject application
 const rejectApplication = async (req, res, next) => {
     try {
@@ -122,6 +217,7 @@ const rejectApplication = async (req, res, next) => {
         next(error);
     }
 };
+
 
 // Admin: Request resubmission
 const requestResubmission = async (req, res, next) => {
@@ -143,11 +239,16 @@ const requestResubmission = async (req, res, next) => {
     }
 };
 
+
 module.exports = {
     submitApplication,
     getMyApplication,
     getAllApplications,
     getApplicationById,
+    getIdentityDocumentUrl,
+    getCertificateUrl,
+    reviewIdentityDocument,
+    reviewCertificate,
     approveApplication,
     rejectApplication,
     requestResubmission,

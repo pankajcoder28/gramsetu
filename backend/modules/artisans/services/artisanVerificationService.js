@@ -1,152 +1,249 @@
 
 const Artisan = require("../models/artisanModel");
 const AppError = require("../../../shared/utils/AppError");
+const {
+    uploadPrivateDocument,
+    deletePrivateDocument,
+    getPrivateDocumentUrl,
+} = require("../utils/imagekit");
 
-// Submit a new application or resubmit a corrected application
-const submitApplication = async (user, applicationData) => {
+/**
+ * Submit or resubmit an artisan verification application.
+ *
+ * Expected files:
+ * - identityDocument: one file
+ * - certificates: zero or more files
+ *
+ * Certificate metadata is supplied as a JSON array in req.body.certificateMetadata.
+ */
+const submitApplication = async (userId, body, files = {}) => {
     const {
         craftCategory,
         village,
         district,
-    } = applicationData;
+        documentType,
+        certificateMetadata,
+    } = body;
 
-    // Validate personal details from authenticated User account
-    if (!user.name || !user.name.trim()) {
+    if (!craftCategory || !village || !district || !documentType) {
         throw new AppError(
-            "Your account does not have a registered name.",
+            "Craft category, village, district and document type are required.",
             400
         );
     }
 
-    if (!user.phone || !user.phone.trim()) {
-        throw new AppError(
-            "Your account does not have a registered mobile number.",
-            400
-        );
+    const identityFiles = files.identityDocument || [];
+    const certificateFiles = files.certificates || [];
+
+    if (identityFiles.length !== 1) {
+        throw new AppError("Exactly one identity document is required.", 400);
     }
 
-    if (!user.email || !user.email.trim()) {
-        throw new AppError(
-            "Your account does not have a registered email address.",
-            400
+    const artisan = await Artisan.findOne({ user: userId })
+        .select(
+            "+identityDocument.storageKey " +
+            "+identityDocument.storagePath " +
+            "+certificates.storageKey " +
+            "+certificates.storagePath"
         );
-    }
-
-    // Validate artisan application details
-    if (
-        typeof craftCategory !== "string" ||
-        !craftCategory.trim()
-    ) {
-        throw new AppError(
-            "Craft category is required.",
-            400
-        );
-    }
 
     if (
-        typeof village !== "string" ||
-        !village.trim()
+        artisan &&
+        artisan.verificationStatus !== "rejected" &&
+        artisan.verificationStatus !== "resubmission_required" &&
+        artisan.verificationStatus !== "not_submitted"
     ) {
         throw new AppError(
-            "Village/location is required.",
+            "You cannot submit a new application while your current application is being processed or is already approved.",
             400
         );
     }
 
-    if (
-        typeof district !== "string" ||
-        !district.trim()
-    ) {
+    let parsedCertificateMetadata = [];
+
+    try {
+        parsedCertificateMetadata = certificateMetadata
+            ? JSON.parse(certificateMetadata)
+            : [];
+    } catch {
+        throw new AppError("Certificate metadata must be valid JSON.", 400);
+    }
+
+    if (!Array.isArray(parsedCertificateMetadata)) {
+        throw new AppError("Certificate metadata must be an array.", 400);
+    }
+
+    if (parsedCertificateMetadata.length !== certificateFiles.length) {
         throw new AppError(
-            "District is required.",
+            "Each certificate file must have matching certificate metadata.",
             400
         );
     }
 
-    let artisan = await Artisan.findOne({
-        user: user._id,
-    });
+    const uploadedStorageKeys = [];
 
-    if (!artisan) {
-        artisan = new Artisan({
-            user: user._id,
-            craftCategory: craftCategory.trim(),
-            village: village.trim(),
-            district: district.trim(),
-            verificationStatus: "pending",
-        });
-    } else {
-        if (
-            artisan.verificationStatus === "pending" ||
-            artisan.verificationStatus === "approved"
-        ) {
-            throw new AppError(
-                "You cannot submit an application in the current verification status.",
-                400
+    try {
+        // Upload identity document to ImageKit.
+        const identityUpload = await uploadPrivateDocument(
+            identityFiles[0],
+            `artisans/${userId}/identity`
+        );
+
+        uploadedStorageKeys.push(identityUpload.fileId);
+
+        // Upload certificates to ImageKit.
+        const uploadedCertificates = [];
+
+        for (let index = 0; index < certificateFiles.length; index++) {
+            const file = certificateFiles[index];
+            const metadata = parsedCertificateMetadata[index];
+
+            const certificateUpload = await uploadPrivateDocument(
+                file,
+                `artisans/${userId}/certificates`
             );
+
+            uploadedStorageKeys.push(certificateUpload.fileId);
+
+            uploadedCertificates.push({
+                certificateType: metadata.certificateType || "other",
+                issuingAuthority: metadata.issuingAuthority || null,
+                certificateNumber: metadata.certificateNumber || null,
+
+                storageKey: certificateUpload.fileId,
+                storagePath: certificateUpload.filePath,
+
+                originalName: file.originalname,
+                mimeType: file.mimetype,
+                fileSize: file.size,
+
+                uploadStatus: "uploaded",
+                remarks: null,
+                reviewedBy: null,
+                reviewedAt: null,
+            });
         }
 
-        if (
-            ![
-                "not_submitted",
-                "rejected",
-                "resubmission_required",
-            ].includes(artisan.verificationStatus)
-        ) {
-            throw new AppError(
-                "Invalid application status.",
-                400
-            );
+        const identityDocument = {
+            documentType,
+
+            storageKey: identityUpload.fileId,
+            storagePath: identityUpload.filePath,
+
+            originalName: identityFiles[0].originalname,
+            mimeType: identityFiles[0].mimetype,
+            fileSize: identityFiles[0].size,
+
+            uploadStatus: "uploaded",
+            remarks: null,
+            reviewedBy: null,
+            reviewedAt: null,
+        };
+
+        const applicationHistoryEntry = {
+            status: "pending",
+            remarks: "Verification application submitted.",
+            changedAt: new Date(),
+        };
+
+        if (!artisan) {
+            const newArtisan = new Artisan({
+                user: userId,
+                craftCategory,
+                village,
+                district,
+                identityDocument,
+                certificates: uploadedCertificates,
+                verificationStatus: "pending",
+                applicationHistory: [applicationHistoryEntry],
+            });
+
+            await newArtisan.save();
+
+            return newArtisan;
         }
 
-        artisan.craftCategory = craftCategory.trim();
-        artisan.village = village.trim();
-        artisan.district = district.trim();
+        // Keep old storage keys so the old documents can be deleted after
+        // the new application has been saved successfully.
+        const oldStorageKeys = [];
+
+        if (artisan.identityDocument?.storageKey) {
+            oldStorageKeys.push(artisan.identityDocument.storageKey);
+        }
+
+        for (const certificate of artisan.certificates || []) {
+            if (certificate.storageKey) {
+                oldStorageKeys.push(certificate.storageKey);
+            }
+        }
+
+        artisan.craftCategory = craftCategory;
+        artisan.village = village;
+        artisan.district = district;
+
+        artisan.identityDocument = identityDocument;
+
+        // This implementation replaces the existing certificate list.
+        artisan.certificates = uploadedCertificates;
 
         artisan.verificationStatus = "pending";
         artisan.latestAdminRemarks = null;
         artisan.reviewedBy = null;
         artisan.reviewedAt = null;
         artisan.verifiedAt = null;
+
+        artisan.applicationHistory.push(applicationHistoryEntry);
+
+        await artisan.save();
+
+        // Delete old documents only after the new application is saved.
+        for (const storageKey of oldStorageKeys) {
+            try {
+                await deletePrivateDocument(storageKey);
+            } catch (error) {
+                console.error(
+                    `Could not delete old ImageKit file ${storageKey}:`,
+                    error.message
+                );
+            }
+        }
+
+        return artisan;
+    } catch (error) {
+        // Clean up newly uploaded files if the application fails.
+        for (const storageKey of uploadedStorageKeys) {
+            try {
+                await deletePrivateDocument(storageKey);
+            } catch (cleanupError) {
+                console.error(
+                    `Could not clean up ImageKit file ${storageKey}:`,
+                    cleanupError.message
+                );
+            }
+        }
+
+        throw error;
     }
-
-    const submissionNumber =
-        artisan.applicationHistory.length + 1;
-
-    artisan.applicationHistory.push({
-        submissionNumber,
-        submittedAt: new Date(),
-        status: "pending",
-    });
-
-    await artisan.save();
-
-    // Return artisan profile with personal details
-    return Artisan.findById(artisan._id)
-        .populate("user", "name email phone");
 };
 
 
-// Get artisan's own application
+/**
+ * Get the logged-in artisan's application.
+ */
 const getMyApplication = async (userId) => {
-    const artisan = await Artisan.findOne({
-        user: userId,
-    })
-        .populate("user", "name email phone")
-        .populate("reviewedBy", "name email");
+    const artisan = await Artisan.findOne({ user: userId });
 
     if (!artisan) {
-        throw new AppError(
-            "No artisan application found.",
-            404
-        );
+        throw new AppError("No artisan verification application found.", 404);
     }
 
     return artisan;
 };
 
 
-// Get all applications for admin
+/**
+ * Get all artisan applications for admin.
+ */
 const getAllApplications = async (filters = {}) => {
     const {
         status,
@@ -157,25 +254,16 @@ const getAllApplications = async (filters = {}) => {
     const query = {};
 
     if (status) {
-        const allowedStatuses = [
-            "not_submitted",
-            "pending",
-            "approved",
-            "rejected",
-            "resubmission_required",
-        ];
-
-        if (!allowedStatuses.includes(status)) {
-            throw new AppError(
-                "Invalid verification status.",
-                400
-            );
-        }
-
         query.verificationStatus = status;
     }
 
-    const skip = (page - 1) * limit;
+    const pageNumber = Math.max(parseInt(page, 10) || 1, 1);
+    const limitNumber = Math.min(
+        Math.max(parseInt(limit, 10) || 10, 1),
+        100
+    );
+
+    const skip = (pageNumber - 1) * limitNumber;
 
     const [applications, total] = await Promise.all([
         Artisan.find(query)
@@ -183,7 +271,7 @@ const getAllApplications = async (filters = {}) => {
             .populate("reviewedBy", "name email")
             .sort({ createdAt: -1 })
             .skip(skip)
-            .limit(limit),
+            .limit(limitNumber),
 
         Artisan.countDocuments(query),
     ]);
@@ -192,69 +280,183 @@ const getAllApplications = async (filters = {}) => {
         applications,
         pagination: {
             total,
-            page,
-            limit,
-            totalPages: Math.ceil(total / limit),
+            page: pageNumber,
+            limit: limitNumber,
+            totalPages: Math.ceil(total / limitNumber),
         },
     };
 };
 
 
-// Get one artisan application for admin
+/**
+ * Get one artisan application by its MongoDB ID.
+ */
 const getApplicationById = async (artisanId) => {
     const artisan = await Artisan.findById(artisanId)
         .populate("user", "name email phone")
-        .populate("reviewedBy", "name email")
-        .populate("reviewHistory.reviewedBy", "name email");
+        .populate("reviewedBy", "name email");
 
     if (!artisan) {
-        throw new AppError(
-            "Artisan application not found.",
-            404
-        );
+        throw new AppError("Artisan application not found.", 404);
     }
 
     return artisan;
 };
 
 
-// Common admin review operation
-const reviewApplication = async (
+/**
+ * Generate a temporary access URL for an identity document or certificate.
+ *
+ * documentType: "identity" or "certificate"
+ * certificateIndex: required when documentType is "certificate"
+ */
+const getDocumentAccessUrl = async (
     artisanId,
-    adminId,
-    action,
-    remarks
+    documentType,
+    certificateIndex
 ) => {
-    const allowedActions = [
-        "approved",
-        "rejected",
-        "resubmission_required",
-    ];
+    const artisan = await Artisan.findById(artisanId).select(
+        "+identityDocument.storageKey " +
+        "+identityDocument.storagePath " +
+        "+certificates.storageKey " +
+        "+certificates.storagePath"
+    );
 
-    if (!allowedActions.includes(action)) {
+    if (!artisan) {
+        throw new AppError("Artisan application not found.", 404);
+    }
+
+    let document;
+
+    if (documentType === "identity") {
+        document = artisan.identityDocument;
+    } else if (documentType === "certificate") {
+        const index = Number(certificateIndex);
+
+        if (
+            !Number.isInteger(index) ||
+            index < 0 ||
+            index >= artisan.certificates.length
+        ) {
+            throw new AppError("Certificate not found.", 404);
+        }
+
+        document = artisan.certificates[index];
+    } else {
+        throw new AppError("Invalid document type.", 400);
+    }
+
+    if (!document?.storageKey) {
+        throw new AppError("Document file not found.", 404);
+    }
+
+    const accessUrl = await getPrivateDocumentUrl(document.storagePath);
+
+    return {
+        accessUrl,
+        expiresIn: 300,
+        originalName: document.originalName,
+        mimeType: document.mimeType,
+    };
+};
+
+
+/**
+ * Admin reviews an individual document.
+ *
+ * status: "verified" or "rejected"
+ */
+const reviewDocument = async (
+    artisanId,
+    documentType,
+    certificateIndex,
+    status,
+    remarks,
+    adminId
+) => {
+    if (!["verified", "rejected"].includes(status)) {
         throw new AppError(
-            "Invalid review action.",
+            "Document status must be verified or rejected.",
             400
         );
     }
 
-    if (
-        typeof remarks !== "string" ||
-        !remarks.trim()
-    ) {
+    const artisan = await Artisan.findById(artisanId).select(
+        "+identityDocument.storageKey " +
+        "+identityDocument.storagePath " +
+        "+certificates.storageKey " +
+        "+certificates.storagePath"
+    );
+
+    if (!artisan) {
+        throw new AppError("Artisan application not found.", 404);
+    }
+
+    if (artisan.verificationStatus !== "pending") {
         throw new AppError(
-            "Admin remarks are required.",
+            "Documents can only be reviewed while the application is pending.",
             400
         );
+    }
+
+    let document;
+
+    if (documentType === "identity") {
+        document = artisan.identityDocument;
+    } else if (documentType === "certificate") {
+        const index = Number(certificateIndex);
+
+        if (
+            !Number.isInteger(index) ||
+            index < 0 ||
+            index >= artisan.certificates.length
+        ) {
+            throw new AppError("Certificate not found.", 404);
+        }
+
+        document = artisan.certificates[index];
+    } else {
+        throw new AppError("Invalid document type.", 400);
+    }
+
+    if (!document?.storageKey) {
+        throw new AppError("Document file not found.", 404);
+    }
+
+    document.uploadStatus = status;
+    document.remarks = remarks || null;
+    document.reviewedBy = adminId;
+    document.reviewedAt = new Date();
+
+    await artisan.save();
+
+    return artisan;
+};
+
+
+/**
+ * Admin reviews the complete artisan application.
+ *
+ * Approval is allowed only when:
+ * - Identity document is verified.
+ * - Every submitted certificate is verified.
+ */
+const reviewApplication = async (
+    artisanId,
+    status,
+    remarks,
+    adminId
+) => {
+    const allowedStatuses = ["approved", "rejected", "resubmission_required"];
+
+    if (!allowedStatuses.includes(status)) {
+        throw new AppError("Invalid application review status.", 400);
     }
 
     const artisan = await Artisan.findById(artisanId);
 
     if (!artisan) {
-        throw new AppError(
-            "Artisan application not found.",
-            404
-        );
+        throw new AppError("Artisan application not found.", 404);
     }
 
     if (artisan.verificationStatus !== "pending") {
@@ -264,84 +466,77 @@ const reviewApplication = async (
         );
     }
 
-    artisan.verificationStatus = action;
-    artisan.latestAdminRemarks = remarks.trim();
+    if (status === "approved") {
+        if (artisan.identityDocument?.uploadStatus !== "verified") {
+            throw new AppError(
+                "The identity document must be verified before approving the application.",
+                400
+            );
+        }
+
+        const unverifiedCertificate = artisan.certificates.some(
+            (certificate) => certificate.uploadStatus !== "verified"
+        );
+
+        if (unverifiedCertificate) {
+            throw new AppError(
+                "All submitted certificates must be verified before approving the application.",
+                400
+            );
+        }
+    }
+
+    artisan.verificationStatus = status;
+    artisan.latestAdminRemarks = remarks || null;
     artisan.reviewedBy = adminId;
     artisan.reviewedAt = new Date();
 
-    if (action === "approved") {
+    if (status === "approved") {
         artisan.verifiedAt = new Date();
     } else {
         artisan.verifiedAt = null;
     }
 
-    // Update latest application history
-    const latestApplication =
-        artisan.applicationHistory[
-            artisan.applicationHistory.length - 1
-        ];
-
-    if (latestApplication) {
-        latestApplication.status = action;
-    }
-
-    // Preserve admin review history
-    artisan.reviewHistory.push({
-        action,
-        remarks: remarks.trim(),
-        reviewedBy: adminId,
-        reviewedAt: new Date(),
+    artisan.applicationHistory.push({
+        status,
+        remarks: remarks || null,
+        changedAt: new Date(),
+        changedBy: adminId,
     });
 
     await artisan.save();
 
-    return Artisan.findById(artisan._id)
-        .populate("user", "name email phone")
-        .populate("reviewedBy", "name email");
+    return artisan;
 };
 
 
-// Approve application
-const approveApplication = async (
-    artisanId,
-    adminId,
-    remarks
-) => {
+/**
+ * Admin action wrappers.
+ */
+const approveApplication = async (artisanId, remarks, adminId) => {
     return reviewApplication(
         artisanId,
-        adminId,
         "approved",
-        remarks
+        remarks,
+        adminId
     );
 };
 
-
-// Reject application
-const rejectApplication = async (
-    artisanId,
-    adminId,
-    remarks
-) => {
+const rejectApplication = async (artisanId, remarks, adminId) => {
     return reviewApplication(
         artisanId,
-        adminId,
         "rejected",
-        remarks
+        remarks,
+        adminId
     );
 };
 
-
-// Request resubmission
-const requestResubmission = async (
-    artisanId,
-    adminId,
-    remarks
-) => {
+const requestResubmission = async (artisanId, remarks, adminId) => {
     return reviewApplication(
         artisanId,
-        adminId,
         "resubmission_required",
-        remarks
+        remarks,
+        adminId
     );
 };
 
@@ -351,6 +546,9 @@ module.exports = {
     getMyApplication,
     getAllApplications,
     getApplicationById,
+    getDocumentAccessUrl,
+    reviewDocument,
+    reviewApplication,
     approveApplication,
     rejectApplication,
     requestResubmission,
