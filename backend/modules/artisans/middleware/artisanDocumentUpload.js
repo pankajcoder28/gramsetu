@@ -2,7 +2,7 @@ const multer = require("multer");
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-const upload = multer({
+const multerUpload = multer({
     storage: multer.memoryStorage(),
 
     limits: {
@@ -20,7 +20,7 @@ const upload = multer({
 
         if (!allowedTypes.includes(file.mimetype)) {
             return cb(new Error(
-                "Only PDF, JPG, PNG and WEBP files are allowed."
+                "Only PDF, JPG, PNG and WEBP files are allowed"
             ));
         }
 
@@ -62,7 +62,7 @@ const hasValidSignature = (file) => {
 };
 
 const uploadArtisanDocuments = (req, res, next) => {
-    upload.fields([
+    multerUpload.fields([
         { name: "identityDocument", maxCount: 1 },
         { name: "certificates", maxCount: 5 },
     ])(req, res, (error) => {
