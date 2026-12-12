@@ -514,7 +514,7 @@ function AdminDashboard() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left text-sm">
+                <table className="w-full min-w-190 text-left text-sm">
                   <thead className="bg-[#f8f9f6] text-xs uppercase tracking-wide text-gray-500">
                     <tr>
                       <th className="px-5 py-3 font-semibold">Applicant</th>
@@ -762,12 +762,12 @@ function AdminDashboard() {
 
       {documentPreview && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-3 sm:p-6"
+          className="fixed inset-0 z-60 flex items-center justify-center bg-black/70 p-3 sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-label="Identity document preview"
         >
-          <div className="flex h-full max-h-[900px] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white">
+          <div className="flex h-full max-h-225 w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white">
             <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
               <p className="truncate pr-4 text-sm font-semibold">
                 {documentPreview.name}

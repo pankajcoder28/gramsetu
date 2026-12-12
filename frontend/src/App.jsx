@@ -15,7 +15,7 @@ import Producers from "./pages/Producers";
 import AdminDashboard from "./dashboards/AdminDashboard";
 import ArticianDashboard from "./dashboards/ArticianDashboard";
 
-import Login from "./auth/user/pages/Login";
+import Login from "./auth/user/pages/login";
 import AdminLogin from "./auth/admin/pages/Login";
 import Register from "./auth/user/pages/Register";
 

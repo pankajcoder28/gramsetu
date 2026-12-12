@@ -119,9 +119,9 @@ function GramSetuHero() {
       aria-label="GramSetu handmade products from village artisans"
       className="w-full overflow-hidden bg-[#14432F]"
     >
-      <div className="mx-auto flex max-w-[1680px] flex-col items-stretch lg:min-h-[500px] lg:flex-row">
+      <div className="mx-auto flex max-w-[1680px] flex-col items-stretch lg:min-h-125 lg:flex-row">
         <div className="flex justify-center lg:w-[43%] lg:shrink-0 lg:items-end">
-          <ArtisanIllustration className="block h-auto w-full max-w-[560px] lg:max-w-none" />
+          <ArtisanIllustration className="block h-auto w-full max-w-140 lg:max-w-none" />
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col items-start justify-center px-6 pb-10 pt-6 sm:px-10 lg:py-8 lg:pl-8 lg:pr-20">
@@ -137,14 +137,14 @@ function GramSetuHero() {
 
           <h1
             lang="or"
-            className="mt-[18px] text-[36px] font-extrabold leading-[1.25] text-[#FFF8EC] sm:text-[46px] lg:text-[58px]"
+            className="mt-4.5 text-[36px] font-extrabold leading-tight text-[#FFF8EC] sm:text-[46px] lg:text-[58px]"
           >
             ଗାଁରେ ହାତରେ ତିଆରି,
             <br />
             <span className="text-[#F2A93B]">ସବୁ ଘରର ପ୍ରିୟ।</span>
           </h1>
 
-          <p className="mt-4 max-w-[820px] text-lg leading-[1.45] text-[#D7E9DE] lg:text-xl">
+          <p className="mt-4 max-w-205 text-lg leading-[1.45] text-[#D7E9DE] lg:text-xl">
             Pottery, handloom, bamboo and dokra — straight from the hands that make them.
           </p>
 
