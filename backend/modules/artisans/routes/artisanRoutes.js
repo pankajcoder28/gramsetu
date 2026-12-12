@@ -11,6 +11,10 @@ const authorize = require("../../../middleware/roleMiddleware");
 
 const ROLES = require("../../../shared/constants/roles");
 
+const {
+    uploadArtisanDocuments,
+} = require("../middleware/artisanDocumentUpload");
+
 const artisanVerificationController = require(
     "../controllers/artisanVerificationController"
 );
@@ -26,6 +30,7 @@ router.use(protect);
 router.post(
     "/verification",
     authorize(ROLES.ARTISAN),
+    uploadArtisanDocuments,
     artisanVerificationController.submitApplication
 );
 
