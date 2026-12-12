@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "dev": "nodemon server.js",
+    "create-admin": "node modules/admin/scripts/createAdmin.js"
   },
   "dependencies": {
     "@imagekit/nodejs": "^7.15.0",
