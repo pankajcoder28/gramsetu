@@ -4,39 +4,75 @@ const AppError = require("../../../shared/utils/AppError");
 
 // Submit a new application or resubmit a corrected application
 const submitApplication = async (user, applicationData) => {
-    const { artisanType, address } = applicationData;
+    const {
+        craftCategory,
+        village,
+        district,
+    } = applicationData;
 
-    if (!user.phone) {
+    // Validate personal details from authenticated User account
+    if (!user.name || !user.name.trim()) {
         throw new AppError(
-            "Your account does not have a registered phone number.",
+            "Your account does not have a registered name.",
             400
         );
     }
 
-    if (!artisanType || !artisanType.trim()) {
-        throw new AppError("Artisan type is required.", 400);
+    if (!user.phone || !user.phone.trim()) {
+        throw new AppError(
+            "Your account does not have a registered mobile number.",
+            400
+        );
+    }
+
+    if (!user.email || !user.email.trim()) {
+        throw new AppError(
+            "Your account does not have a registered email address.",
+            400
+        );
+    }
+
+    // Validate artisan application details
+    if (
+        typeof craftCategory !== "string" ||
+        !craftCategory.trim()
+    ) {
+        throw new AppError(
+            "Craft category is required.",
+            400
+        );
     }
 
     if (
-        !address ||
-        !address.state ||
-        !address.district ||
-        !address.village
+        typeof village !== "string" ||
+        !village.trim()
     ) {
         throw new AppError(
-            "State, district and village are required.",
+            "Village/location is required.",
             400
         );
     }
 
-    let artisan = await Artisan.findOne({ user: user._id });
+    if (
+        typeof district !== "string" ||
+        !district.trim()
+    ) {
+        throw new AppError(
+            "District is required.",
+            400
+        );
+    }
+
+    let artisan = await Artisan.findOne({
+        user: user._id,
+    });
 
     if (!artisan) {
         artisan = new Artisan({
             user: user._id,
-            phone: user.phone,
-            artisanType: artisanType.trim(),
-            address,
+            craftCategory: craftCategory.trim(),
+            village: village.trim(),
+            district: district.trim(),
             verificationStatus: "pending",
         });
     } else {
@@ -51,21 +87,31 @@ const submitApplication = async (user, applicationData) => {
         }
 
         if (
-            !["not_submitted", "rejected", "resubmission_required"].includes(
-                artisan.verificationStatus
-            )
+            ![
+                "not_submitted",
+                "rejected",
+                "resubmission_required",
+            ].includes(artisan.verificationStatus)
         ) {
-            throw new AppError("Invalid application status.", 400);
+            throw new AppError(
+                "Invalid application status.",
+                400
+            );
         }
 
-        artisan.artisanType = artisanType.trim();
-        artisan.address = address;
-        artisan.phone = user.phone;
+        artisan.craftCategory = craftCategory.trim();
+        artisan.village = village.trim();
+        artisan.district = district.trim();
+
         artisan.verificationStatus = "pending";
         artisan.latestAdminRemarks = null;
+        artisan.reviewedBy = null;
+        artisan.reviewedAt = null;
+        artisan.verifiedAt = null;
     }
 
-    const submissionNumber = artisan.applicationHistory.length + 1;
+    const submissionNumber =
+        artisan.applicationHistory.length + 1;
 
     artisan.applicationHistory.push({
         submissionNumber,
@@ -75,12 +121,18 @@ const submitApplication = async (user, applicationData) => {
 
     await artisan.save();
 
-    return artisan;
+    // Return artisan profile with personal details
+    return Artisan.findById(artisan._id)
+        .populate("user", "name email phone");
 };
+
 
 // Get artisan's own application
 const getMyApplication = async (userId) => {
-    const artisan = await Artisan.findOne({ user: userId })
+    const artisan = await Artisan.findOne({
+        user: userId,
+    })
+        .populate("user", "name email phone")
         .populate("reviewedBy", "name email");
 
     if (!artisan) {
@@ -92,6 +144,7 @@ const getMyApplication = async (userId) => {
 
     return artisan;
 };
+
 
 // Get all applications for admin
 const getAllApplications = async (filters = {}) => {
@@ -113,7 +166,10 @@ const getAllApplications = async (filters = {}) => {
         ];
 
         if (!allowedStatuses.includes(status)) {
-            throw new AppError("Invalid verification status.", 400);
+            throw new AppError(
+                "Invalid verification status.",
+                400
+            );
         }
 
         query.verificationStatus = status;
@@ -143,6 +199,7 @@ const getAllApplications = async (filters = {}) => {
     };
 };
 
+
 // Get one artisan application for admin
 const getApplicationById = async (artisanId) => {
     const artisan = await Artisan.findById(artisanId)
@@ -151,11 +208,15 @@ const getApplicationById = async (artisanId) => {
         .populate("reviewHistory.reviewedBy", "name email");
 
     if (!artisan) {
-        throw new AppError("Artisan application not found.", 404);
+        throw new AppError(
+            "Artisan application not found.",
+            404
+        );
     }
 
     return artisan;
 };
+
 
 // Common admin review operation
 const reviewApplication = async (
@@ -171,10 +232,16 @@ const reviewApplication = async (
     ];
 
     if (!allowedActions.includes(action)) {
-        throw new AppError("Invalid review action.", 400);
+        throw new AppError(
+            "Invalid review action.",
+            400
+        );
     }
 
-    if (!remarks || !remarks.trim()) {
+    if (
+        typeof remarks !== "string" ||
+        !remarks.trim()
+    ) {
         throw new AppError(
             "Admin remarks are required.",
             400
@@ -184,7 +251,10 @@ const reviewApplication = async (
     const artisan = await Artisan.findById(artisanId);
 
     if (!artisan) {
-        throw new AppError("Artisan application not found.", 404);
+        throw new AppError(
+            "Artisan application not found.",
+            404
+        );
     }
 
     if (artisan.verificationStatus !== "pending") {
@@ -205,7 +275,7 @@ const reviewApplication = async (
         artisan.verifiedAt = null;
     }
 
-    // Update the latest submission's status
+    // Update latest application history
     const latestApplication =
         artisan.applicationHistory[
             artisan.applicationHistory.length - 1
@@ -215,7 +285,7 @@ const reviewApplication = async (
         latestApplication.status = action;
     }
 
-    // Preserve the admin review history
+    // Preserve admin review history
     artisan.reviewHistory.push({
         action,
         remarks: remarks.trim(),
@@ -225,9 +295,13 @@ const reviewApplication = async (
 
     await artisan.save();
 
-    return artisan;
+    return Artisan.findById(artisan._id)
+        .populate("user", "name email phone")
+        .populate("reviewedBy", "name email");
 };
 
+
+// Approve application
 const approveApplication = async (
     artisanId,
     adminId,
@@ -241,6 +315,8 @@ const approveApplication = async (
     );
 };
 
+
+// Reject application
 const rejectApplication = async (
     artisanId,
     adminId,
@@ -254,6 +330,8 @@ const rejectApplication = async (
     );
 };
 
+
+// Request resubmission
 const requestResubmission = async (
     artisanId,
     adminId,
@@ -266,6 +344,7 @@ const requestResubmission = async (
         remarks
     );
 };
+
 
 module.exports = {
     submitApplication,

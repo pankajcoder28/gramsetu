@@ -42,6 +42,8 @@ exports.register = async (req, res, next) => {
 
         const normalizedName = name.trim();
         const normalizedEmail = email.trim().toLowerCase();
+        const normalizedPhone =
+            typeof phone === "string" ? phone.trim() : "";
 
         if (!normalizedName || !normalizedEmail) {
             return next(
@@ -81,6 +83,26 @@ exports.register = async (req, res, next) => {
             );
         }
 
+        // Artisan must provide a mobile number
+        if (
+            selectedRole === ROLES.ARTISAN &&
+            !normalizedPhone
+        ) {
+            return next(
+                new AppError(
+                    "Mobile number is required for artisan registration.",
+                    400
+                )
+            );
+        }
+
+        // Validate phone format when provided
+        if (normalizedPhone && !/^\+?[0-9]{10,15}$/.test(normalizedPhone)) {
+            return next(
+                new AppError("Please provide a valid mobile number.", 400)
+            );
+        }
+
         // Check existing email
         const existingUser = await User.findOne({
             email: normalizedEmail,
@@ -99,13 +121,13 @@ exports.register = async (req, res, next) => {
         const user = await User.create({
             name: normalizedName,
             email: normalizedEmail,
-            phone: phone ? phone.trim() || null : null,
+            phone: normalizedPhone || null,
             password,
             role: selectedRole,
             isEmailVerified: false,
         });
 
-        // Generate JWT immediately
+        // Generate JWT
         const token = generateToken(user._id);
 
         res.status(201).json({

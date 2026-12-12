@@ -1,41 +1,11 @@
 
 const mongoose = require("mongoose");
 
-const addressSchema = new mongoose.Schema(
-    {
-        state: {
-            type: String,
-            required: true,
-            trim: true,
-        },
-        district: {
-            type: String,
-            required: true,
-            trim: true,
-        },
-        village: {
-            type: String,
-            required: true,
-            trim: true,
-        },
-        pincode: {
-            type: String,
-            trim: true,
-            default: null,
-        },
-    },
-    { _id: false }
-);
-
 const documentSchema = new mongoose.Schema(
     {
         documentType: {
             type: String,
-            enum: [
-                "masked_aadhaar",
-                "voter_id",
-                "other",
-            ],
+            enum: ["masked_aadhaar", "voter_id", "other"],
             required: true,
         },
         storageKey: {
@@ -143,6 +113,7 @@ const applicationHistorySchema = new mongoose.Schema(
 
 const artisanSchema = new mongoose.Schema(
     {
+        // Authentication and personal details are stored in User.
         user: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
@@ -150,21 +121,22 @@ const artisanSchema = new mongoose.Schema(
             unique: true,
         },
 
-        phone: {
+        craftCategory: {
             type: String,
             required: true,
             trim: true,
         },
 
-        artisanType: {
+        village: {
             type: String,
             required: true,
             trim: true,
         },
 
-        address: {
-            type: addressSchema,
+        district: {
+            type: String,
             required: true,
+            trim: true,
         },
 
         identityDocument: {
