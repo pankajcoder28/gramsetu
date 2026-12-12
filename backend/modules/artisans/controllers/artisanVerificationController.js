@@ -8,7 +8,7 @@ const submitApplication = async (req, res, next) => {
     try {
         const artisan =
             await artisanVerificationService.submitApplication(
-                req.user,
+                req.user._id,
                 req.body,
                 req.files
             );
@@ -135,11 +135,11 @@ const reviewIdentityDocument = async (req, res, next) => {
         const artisan =
             await artisanVerificationService.reviewDocument(
                 req.params.artisanId,
-                req.user._id,
                 "identity",
                 undefined,
                 req.body.status,
-                req.body.remarks
+                req.body.remarks,
+                req.user._id
             );
 
         res.status(200).json({
@@ -159,11 +159,11 @@ const reviewCertificate = async (req, res, next) => {
         const artisan =
             await artisanVerificationService.reviewDocument(
                 req.params.artisanId,
-                req.user._id,
                 "certificate",
                 req.params.certificateIndex,
                 req.body.status,
-                req.body.remarks
+                req.body.remarks,
+                req.user._id
             );
 
         res.status(200).json({
@@ -183,8 +183,8 @@ const approveApplication = async (req, res, next) => {
         const artisan =
             await artisanVerificationService.approveApplication(
                 req.params.artisanId,
-                req.user._id,
-                req.body.remarks
+                req.body.remarks,
+                req.user._id
             );
 
         res.status(200).json({
@@ -204,8 +204,8 @@ const rejectApplication = async (req, res, next) => {
         const artisan =
             await artisanVerificationService.rejectApplication(
                 req.params.artisanId,
-                req.user._id,
-                req.body.remarks
+                req.body.remarks,
+                req.user._id
             );
 
         res.status(200).json({
@@ -225,8 +225,8 @@ const requestResubmission = async (req, res, next) => {
         const artisan =
             await artisanVerificationService.requestResubmission(
                 req.params.artisanId,
-                req.user._id,
-                req.body.remarks
+                req.body.remarks,
+                req.user._id
             );
 
         res.status(200).json({

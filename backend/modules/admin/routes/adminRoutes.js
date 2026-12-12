@@ -3,14 +3,14 @@ const express = require("express");
 
 const router = express.Router();
 
-const authMiddleware = require("../../../middleware/authMiddleware");
+const { protect } = require("../../../middleware/authMiddleware");
 const adminAuthMiddleware = require("../../../middleware/adminAuthMiddleware");
 
 const dashboardController = require("../controllers/adminDashboardController");
 const managementController = require("../controllers/adminManagementController");
 
 // All routes below require authentication and admin authorization.
-router.use(authMiddleware);
+router.use(protect);
 router.use(adminAuthMiddleware);
 
 // Dashboard

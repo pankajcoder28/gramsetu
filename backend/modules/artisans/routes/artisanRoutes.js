@@ -59,6 +59,30 @@ router.get(
     artisanVerificationController.getApplicationById
 );
 
+router.get(
+    "/verification/:artisanId/documents/identity",
+    authorize(ROLES.ADMIN),
+    artisanVerificationController.getIdentityDocumentUrl
+);
+
+router.get(
+    "/verification/:artisanId/documents/certificates/:certificateIndex",
+    authorize(ROLES.ADMIN),
+    artisanVerificationController.getCertificateUrl
+);
+
+router.patch(
+    "/verification/:artisanId/documents/identity/review",
+    authorize(ROLES.ADMIN),
+    artisanVerificationController.reviewIdentityDocument
+);
+
+router.patch(
+    "/verification/:artisanId/documents/certificates/:certificateIndex/review",
+    authorize(ROLES.ADMIN),
+    artisanVerificationController.reviewCertificate
+);
+
 // Approve application
 router.patch(
     "/verification/:artisanId/approve",

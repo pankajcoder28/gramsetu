@@ -1,16 +1,43 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
 import toast from "react-hot-toast";
+import { loginUser } from "../authService";
 
 function Login() {
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const navigate = useNavigate();
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    setIsSubmitting(true);
 
-    // Backend authentication will be connected later.
-    toast("Login API integration is coming next.");
+    try {
+      const user = await loginUser(
+        {
+          email: formData.get("email"),
+          password: formData.get("password"),
+        },
+        formData.get("remember") === "on",
+      );
+      toast.success(`Welcome back, ${user.name}!`);
+      navigate(
+        user.role === "admin"
+          ? "/admin"
+          : user.role === "artisan"
+            ? "/artisan"
+            : "/",
+        { replace: true },
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to sign in.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -48,6 +75,7 @@ function Login() {
 
             <input
               id="email"
+              name="email"
               type="email"
               placeholder="Enter your email"
               required
@@ -84,6 +112,7 @@ function Login() {
 
             <input
               id="password"
+              name="password"
               type={showPassword ? "text" : "password"}
               placeholder="Enter your password"
               required
@@ -106,6 +135,7 @@ function Login() {
         <div className="flex items-center gap-2">
           <input
             id="remember"
+            name="remember"
             type="checkbox"
             className="h-4 w-4 accent-[#1d563b]"
           />
@@ -118,9 +148,10 @@ function Login() {
         {/* Submit */}
         <button
           type="submit"
+          disabled={isSubmitting}
           className="w-full rounded-xl bg-[#1d563b] py-3.5 text-sm font-bold text-white transition hover:bg-[#16452f] active:scale-[0.99]"
         >
-          Sign In
+          {isSubmitting ? "Signing In..." : "Sign In"}
         </button>
       </form>
 

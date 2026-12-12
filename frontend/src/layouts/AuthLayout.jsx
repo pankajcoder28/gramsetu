@@ -6,7 +6,6 @@ import {
   Store,
   Users,
 } from "lucide-react";
-import { Toaster } from "react-hot-toast";
 
 function AuthLayout() {
   return (
@@ -103,8 +102,6 @@ function AuthLayout() {
         </section>
 
       </div>
-
-      <Toaster position="top-right" />
     </div>
   );
 }

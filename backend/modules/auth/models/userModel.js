@@ -73,6 +73,15 @@ const userSchema = new mongoose.Schema(
     }
 );
 
+userSchema.index(
+    { phone: 1 },
+    {
+        unique: true,
+        name: "phone_unique_string",
+        partialFilterExpression: { phone: { $type: "string" } },
+    }
+);
+
 // Hash password before saving
 userSchema.pre("save", async function () {
     if (!this.isModified("password")) {

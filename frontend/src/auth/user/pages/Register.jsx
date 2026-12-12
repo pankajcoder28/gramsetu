@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Palette,
   Users,
@@ -13,6 +13,11 @@ import {
   MapPin,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import {
+  getAuthenticatedUser,
+  registerUser,
+  submitArtisanApplication,
+} from "../authService";
 
 const roles = [
   {
@@ -42,10 +47,26 @@ const craftCategories = [
   { value: "handicrafts", label: "Other Handicrafts" },
 ];
 
+const identityDocumentTypes = [
+  { value: "aadhaar", label: "Aadhaar Card" },
+  { value: "voter_id", label: "Voter ID" },
+  { value: "passport", label: "Passport" },
+  { value: "driving_license", label: "Driving Licence" },
+  { value: "other", label: "Other Government ID" },
+];
+
+const identityDocumentMimeTypes = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
+
 function Register() {
   const [role, setRole] = useState("artisan");
   const [showPassword, setShowPassword] = useState(false);
-  const [selectedCraftCategories, setSelectedCraftCategories] = useState([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const navigate = useNavigate();
 
   const inputClass =
     "w-full rounded-xl border border-gray-200 bg-white py-3.5 pl-11 pr-4 text-sm outline-none transition focus:border-[#347548] focus:ring-2 focus:ring-[#347548]/10";
@@ -53,26 +74,76 @@ function Register() {
   const iconClass =
     "absolute left-4 top-1/2 -translate-y-1/2 text-gray-400";
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-
     const formData = new FormData(e.currentTarget);
+    const identityDocument = formData.get("identityDocument");
 
-    if (role === "artisan" && selectedCraftCategories.length === 0) {
-      toast.error("Select at least one craft category.");
-      return;
+    if (role === "artisan") {
+      if (!(identityDocument instanceof File) || identityDocument.size === 0) {
+        toast.error("Upload an identity document to continue.");
+        return;
+      }
+
+      if (identityDocument.size > 5 * 1024 * 1024) {
+        toast.error("Identity documents must be 5 MB or smaller.");
+        return;
+      }
+
+      if (!identityDocumentMimeTypes.includes(identityDocument.type)) {
+        toast.error("Upload a PDF, JPG, PNG, or WEBP identity document.");
+        return;
+      }
     }
 
-    const registrationData = {
+    const account = {
+      name: formData.get("name"),
+      email: formData.get("email"),
+      password: formData.get("password"),
       role,
-      ...Object.fromEntries(formData.entries()),
-      craftCategories: formData.getAll("craftCategory"),
+      phone: formData.get("phone") || undefined,
     };
 
-    // Backend integration will be added later.
-    console.log("Registration Data:", registrationData);
+    setIsSubmitting(true);
+    let accountCreated = false;
+    try {
+      if (role === "artisan") {
+        const signedInUser = getAuthenticatedUser();
+        const matchingArtisanAccount =
+          signedInUser?.role === "artisan" &&
+          signedInUser.email?.toLowerCase() === account.email.toLowerCase();
 
-    toast.success("Registration form submitted successfully!");
+        if (!matchingArtisanAccount) {
+          await registerUser(account);
+        }
+        accountCreated = true;
+
+        const application = new FormData();
+        application.append("craftCategory", formData.get("craftCategory"));
+        application.append("village", formData.get("village"));
+        application.append("district", formData.get("district"));
+        application.append("documentType", formData.get("documentType"));
+        application.append("identityDocument", identityDocument);
+
+        await submitArtisanApplication(application);
+        toast.success("Your artisan account and verification application are submitted.");
+      } else {
+        const user = await registerUser(account);
+        toast.success(`Account created for ${user.name}.`);
+      }
+
+      navigate(role === "artisan" ? "/artisan" : "/", { replace: true });
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "Unable to create your account.";
+      toast.error(
+        role === "artisan" && accountCreated
+          ? `Your account is created, but the artisan application failed: ${errorMessage} You can correct the details and retry.`
+          : errorMessage,
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -131,31 +202,33 @@ function Register() {
           </div>
         </div>
 
-        {/* Artisan and SHG Details */}
+        {/* Account Name */}
+        <div>
+          <label
+            htmlFor="name"
+            className="mb-2 block text-sm font-semibold"
+          >
+            {role === "shg" ? "Contact Person Name" : "Full Name"}
+          </label>
+
+          <div className="relative">
+            <UserRound size={19} className={iconClass} />
+
+            <input
+              id="name"
+              name="name"
+              type="text"
+              placeholder="Enter your name"
+              required
+              autoComplete="name"
+              className={inputClass}
+            />
+          </div>
+        </div>
+
+        {/* Artisan and SHG Phone */}
         {role !== "buyer" && (
           <>
-            <div>
-              <label
-                htmlFor="fullName"
-                className="mb-2 block text-sm font-semibold"
-              >
-                {role === "shg" ? "Contact Person Name" : "Full Name"}
-              </label>
-
-              <div className="relative">
-                <UserRound size={19} className={iconClass} />
-
-                <input
-                  id="fullName"
-                  name="fullName"
-                  type="text"
-                  placeholder="Enter your name"
-                  required
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
             <div>
               <label
                 htmlFor="phone"
@@ -172,7 +245,8 @@ function Register() {
                   name="phone"
                   type="tel"
                   placeholder="Enter your mobile number"
-                  required
+                  required={role === "artisan"}
+                  autoComplete="tel"
                   className={inputClass}
                 />
               </div>
@@ -206,47 +280,71 @@ function Register() {
 
         {/* Artisan Details */}
         {role === "artisan" && (
-          <div>
-            <p className="mb-2 text-sm font-semibold">
-              Craft Category
-            </p>
-            <p className="mb-3 text-xs text-gray-500">
-              Select one or more crafts you work with.
-            </p>
-
-            <div className="grid gap-2 sm:grid-cols-2">
-              {craftCategories.map((category) => {
-                const isSelected = selectedCraftCategories.includes(category.value);
-
-                return (
-                  <label
-                    key={category.value}
-                    className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium transition ${
-                      isSelected
-                        ? "border-[#347548] bg-[#edf3e9] text-[#1d563b]"
-                        : "border-gray-200 bg-white text-gray-600 hover:border-[#b8cdb8]"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      name="craftCategory"
-                      value={category.value}
-                      checked={isSelected}
-                      onChange={() =>
-                        setSelectedCraftCategories((current) =>
-                          current.includes(category.value)
-                            ? current.filter((value) => value !== category.value)
-                            : [...current, category.value],
-                        )
-                      }
-                      className="h-4 w-4 accent-[#347548]"
-                    />
+          <>
+            <div>
+              <label
+                htmlFor="craftCategory"
+                className="mb-2 block text-sm font-semibold"
+              >
+                Craft Category
+              </label>
+              <select
+                id="craftCategory"
+                name="craftCategory"
+                required
+                className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3.5 text-sm outline-none focus:border-[#347548]"
+              >
+                <option value="">Select your craft</option>
+                {craftCategories.map((category) => (
+                  <option key={category.value} value={category.value}>
                     {category.label}
-                  </label>
-                );
-              })}
+                  </option>
+                ))}
+              </select>
             </div>
-          </div>
+
+            <div>
+              <label
+                htmlFor="documentType"
+                className="mb-2 block text-sm font-semibold"
+              >
+                Identity Document Type
+              </label>
+              <select
+                id="documentType"
+                name="documentType"
+                required
+                className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3.5 text-sm outline-none focus:border-[#347548]"
+              >
+                <option value="">Select document type</option>
+                {identityDocumentTypes.map((document) => (
+                  <option key={document.value} value={document.value}>
+                    {document.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="identityDocument"
+                className="mb-2 block text-sm font-semibold"
+              >
+                Upload Identity Document
+              </label>
+              <input
+                id="identityDocument"
+                name="identityDocument"
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                required
+                className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm file:mr-4 file:rounded-lg file:border-0 file:bg-[#edf3e9] file:px-3 file:py-2 file:font-semibold file:text-[#1d563b]"
+              />
+              <p className="mt-2 text-xs text-gray-500">
+                PDF, JPG, PNG, or WEBP; maximum 5 MB.
+              </p>
+            </div>
+          </>
         )}
 
         {/* SHG Details */}
@@ -265,7 +363,6 @@ function Register() {
                 name="groupName"
                 type="text"
                 placeholder="Enter your group name"
-                required
                 className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3.5 text-sm outline-none focus:border-[#347548]"
               />
             </div>
@@ -281,7 +378,6 @@ function Register() {
               <select
                 id="groupType"
                 name="groupType"
-                required
                 className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3.5 text-sm outline-none focus:border-[#347548]"
               >
                 <option value="">Select group category</option>
@@ -313,7 +409,7 @@ function Register() {
                   name="village"
                   type="text"
                   placeholder="Enter your location"
-                  required
+                  required={role === "artisan"}
                   className={inputClass}
                 />
               </div>
@@ -332,7 +428,7 @@ function Register() {
                 name="district"
                 type="text"
                 placeholder="Enter your district"
-                required
+                required={role === "artisan"}
                 className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3.5 text-sm outline-none focus:border-[#347548]"
               />
             </div>
@@ -376,9 +472,10 @@ function Register() {
         {/* Submit */}
         <button
           type="submit"
+          disabled={isSubmitting}
           className="w-full rounded-xl bg-[#1d563b] py-3.5 text-sm font-bold text-white transition hover:bg-[#16452f] active:scale-[0.99]"
         >
-          Create Account
+          {isSubmitting ? "Creating Account..." : "Create Account"}
         </button>
       </form>
 

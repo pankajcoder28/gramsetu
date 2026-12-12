@@ -4,6 +4,7 @@ import {
   Route,
   Navigate,
 } from "react-router-dom";
+import { Toaster } from "react-hot-toast";
 
 import PublicLayout from "./layouts/PublicLayout";
 import AuthLayout from "./layouts/AuthLayout";
@@ -11,8 +12,11 @@ import AuthLayout from "./layouts/AuthLayout";
 import Home from "./pages/home";
 import About from "./pages/About";
 import Producers from "./pages/Producers";
+import AdminDashboard from "./dashboards/AdminDashboard";
+import ArticianDashboard from "./dashboards/ArticianDashboard";
 
-import Login from "./auth/user/pages/login";
+import Login from "./auth/user/pages/Login";
+import AdminLogin from "./auth/admin/pages/Login";
 import Register from "./auth/user/pages/Register";
 
 function App() {
@@ -27,8 +31,12 @@ function App() {
 
         <Route element={<AuthLayout />}>
           <Route path="/login" element={<Login />} />
+          <Route path="/admin/login" element={<AdminLogin />} />
           <Route path="/register" element={<Register />} />
         </Route>
+
+        <Route path="/admin" element={<AdminDashboard />} />
+        <Route path="/artisan" element={<ArticianDashboard />} />
 
         {/* Redirect old product URL */}
         <Route
@@ -38,6 +46,7 @@ function App() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <Toaster position="top-right" />
     </BrowserRouter>
   );
 }
