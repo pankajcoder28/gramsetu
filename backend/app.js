@@ -4,6 +4,7 @@ const cors = require("cors");
 
 const AppError = require("./shared/utils/AppError");
 const errorMiddleware = require("./middleware/errorMiddleware");
+const adminRoutes = require("./modules/admin/routes/adminRoutes");
 
 // Import routes
 const authRoutes = require("./modules/auth/routes/authRoutes");
@@ -18,6 +19,7 @@ app.disable("x-powered-by");
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use("/api/admin", adminRoutes);
 
 // Root endpoint
 app.get("/", (req, res) => {
