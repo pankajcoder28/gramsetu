@@ -7,6 +7,51 @@ const features = [
   "Straight from the village",
 ];
 
+function ForestProduceIllustration({ className = "" }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 680 500"
+      role="img"
+      aria-label="Forest leaves, mahua flowers, and a jar of forest honey"
+      preserveAspectRatio="xMidYMax meet"
+    >
+      <circle cx="340" cy="270" r="262" fill="none" stroke="#F6E7C8" strokeWidth="5" opacity="0.5" />
+      <circle cx="340" cy="270" r="236" fill="none" stroke="#D9673E" strokeWidth="16" />
+      <circle cx="340" cy="270" r="208" fill="#F2A93B" />
+      <path d="M132 314 Q192 220 278 282 Q350 190 424 278 Q493 220 548 314 L548 425 L132 425 Z" fill="#477A4E" />
+      <path d="M132 356 Q206 290 280 350 Q360 282 435 348 Q492 310 548 358 L548 438 L132 438 Z" fill="#285C3D" />
+      <rect x="0" y="440" width="680" height="60" fill="#0E3222" />
+      <ellipse cx="350" cy="446" rx="290" ry="22" fill="#1E5A3E" />
+
+      <path d="M160 345 C172 304 200 285 232 290 C223 324 200 346 160 345 Z" fill="#87A95C" />
+      <path d="M166 342 Q193 319 225 295" fill="none" stroke="#D6E4A4" strokeWidth="4" />
+      <path d="M244 369 C250 329 276 305 308 307 C303 342 280 367 244 369 Z" fill="#A4B96A" />
+      <path d="M250 365 Q278 337 300 311" fill="none" stroke="#E0E7B5" strokeWidth="4" />
+      <path d="M176 367 C144 344 138 311 157 287 C184 307 194 337 176 367 Z" fill="#6F984F" />
+      <path d="M174 359 Q166 324 158 292" fill="none" stroke="#C9D99B" strokeWidth="4" />
+
+      <path d="M352 393 C332 367 337 326 358 300 L414 300 C435 326 440 367 420 393 Z" fill="#D9873E" />
+      <ellipse cx="386" cy="300" rx="29" ry="7" fill="#A9612A" />
+      <rect x="359" y="285" width="54" height="15" rx="4" fill="#F6E7C8" />
+      <path d="M362 340 Q386 350 410 340" fill="none" stroke="#F6E7C8" strokeWidth="5" />
+      <path d="M373 370 Q386 359 399 370" fill="none" stroke="#A9612A" strokeWidth="4" />
+
+      <g transform="translate(470 320)">
+        <circle cx="0" cy="0" r="13" fill="#F6E7C8" />
+        <circle cx="0" cy="-18" r="11" fill="#FFF8EC" />
+        <circle cx="17" cy="-5" r="11" fill="#FFF8EC" />
+        <circle cx="11" cy="15" r="11" fill="#FFF8EC" />
+        <circle cx="-11" cy="15" r="11" fill="#FFF8EC" />
+        <circle cx="-17" cy="-5" r="11" fill="#FFF8EC" />
+        <circle cx="0" cy="0" r="8" fill="#F2A93B" />
+      </g>
+      <path d="M470 339 Q466 361 452 372" fill="none" stroke="#8A5A3C" strokeWidth="4" strokeLinecap="round" />
+      <path d="M454 370 C437 355 422 355 413 367 C428 379 443 380 454 370 Z" fill="#87A95C" />
+    </svg>
+  );
+}
+
 function ArtisanIllustration({ className = "" }) {
   return (
     <svg
@@ -113,15 +158,23 @@ function ArtisanIllustration({ className = "" }) {
   );
 }
 
-function GramSetuHero() {
+function GramSetuHero({
+  heading,
+  description = "Pottery, handloom, bamboo and dokra — straight from the hands that make them.",
+  features: heroFeatures = features,
+  variant,
+}) {
+  const Illustration =
+    variant === "forest" ? ForestProduceIllustration : ArtisanIllustration;
+
   return (
     <section
-      aria-label="GramSetu handmade products from village artisans"
+      aria-label="GramSetu products from rural communities"
       className="w-full overflow-hidden bg-[#14432F]"
     >
       <div className="mx-auto flex max-w-[1680px] flex-col items-stretch lg:min-h-125 lg:flex-row">
         <div className="flex justify-center lg:w-[43%] lg:shrink-0 lg:items-end">
-          <ArtisanIllustration className="block h-auto w-full max-w-140 lg:max-w-none" />
+          <Illustration className="block h-auto w-full max-w-140 lg:max-w-none" />
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col items-start justify-center px-6 pb-10 pt-6 sm:px-10 lg:py-8 lg:pl-8 lg:pr-20">
@@ -136,20 +189,24 @@ function GramSetuHero() {
           </span>
 
           <h1
-            lang="or"
+            lang={heading ? "en" : "or"}
             className="mt-4.5 text-[36px] font-extrabold leading-tight text-[#FFF8EC] sm:text-[46px] lg:text-[58px]"
           >
-            ଗାଁରେ ହାତରେ ତିଆରି,
-            <br />
-            <span className="text-[#F2A93B]">ସବୁ ଘରର ପ୍ରିୟ।</span>
+            {heading || (
+              <>
+                ଗାଁରେ ହାତରେ ତିଆରି,
+                <br />
+                <span className="text-[#F2A93B]">ସବୁ ଘରର ପ୍ରିୟ।</span>
+              </>
+            )}
           </h1>
 
           <p className="mt-4 max-w-205 text-lg leading-[1.45] text-[#D7E9DE] lg:text-xl">
-            Pottery, handloom, bamboo and dokra — straight from the hands that make them.
+            {description}
           </p>
 
           <ul className="mt-10 flex flex-wrap gap-x-7 gap-y-2 text-[15px] text-[#B8D6C5]">
-            {features.map((label) => (
+            {heroFeatures.map((label) => (
               <li key={label} className="inline-flex items-center gap-2">
                 <Check size={18} strokeWidth={2.4} className="text-[#F2A93B]" aria-hidden="true" />
                 {label}

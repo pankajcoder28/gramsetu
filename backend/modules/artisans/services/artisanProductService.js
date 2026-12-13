@@ -1,5 +1,6 @@
 
 const crypto = require("crypto");
+const mongoose = require("mongoose");
 
 const Artisan = require("../models/artisanModel");
 const ArtisanProduct = require("../models/artisanProductModel");
@@ -175,6 +176,31 @@ const getApprovedProducts = async () => {
     })
         .select("name description category price availableQuantity images createdAt")
         .sort({ createdAt: -1 });
+};
+
+const getApprovedProductById = async (productId) => {
+    if (!mongoose.isValidObjectId(productId)) {
+        throw new AppError("Product not found.", 404);
+    }
+
+    const product = await ArtisanProduct.findOne({
+        _id: productId,
+        approvalStatus: "approved",
+        isActive: true,
+    }).populate({
+        path: "artisan",
+        select: "craftCategory village district user",
+        populate: {
+            path: "user",
+            select: "name",
+        },
+    });
+
+    if (!product) {
+        throw new AppError("Product not found.", 404);
+    }
+
+    return product;
 };
 
 // ==========================================
@@ -409,6 +435,7 @@ module.exports = {
     createProduct,
     getMyProducts,
     getApprovedProducts,
+    getApprovedProductById,
     getProductById,
     updateProduct,
     deleteProduct,

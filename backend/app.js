@@ -17,6 +17,9 @@ const warehouseRoutes = require("./modules/warehouses/routes/warehouseRoutes");
 const artisanProductRoutes = require(
     "./modules/artisans/routes/artisanProductRoutes"
 );
+const publicProductRoutes = require(
+    "./modules/artisans/routes/publicProductRoutes"
+);
 const inventoryRoutes = require("./modules/inventory/routes/inventoryRoutes");
 // Disable Express information header
 app.disable("x-powered-by");
@@ -26,6 +29,7 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use("/api/artisan/products", artisanProductRoutes);
+app.use("/api/v1/products", publicProductRoutes);
 app.use("/api/inventory", inventoryRoutes);
 // Root endpoint
 app.get("/", (req, res) => {

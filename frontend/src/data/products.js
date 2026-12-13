@@ -14,6 +14,36 @@ const artisanCategoryLabels = {
   handicrafts: "Other Handicrafts",
 };
 
+function normalizeApprovedProduct(product) {
+  const images = (product.images || []).map((image) => image.url).filter(Boolean);
+
+  return {
+    id: product._id,
+    name: product.name,
+    category:
+      artisanCategoryLabels[product.category] ||
+      product.category.replace(/[-_]/g, " "),
+    price: Number(product.price),
+    image: images[0] || "",
+    images,
+    description: product.description,
+    availableQuantity: product.availableQuantity,
+    makingDurationDays: product.makingDurationDays,
+    materials: product.materials || [],
+    dimensions: product.dimensions,
+    weight: product.weight,
+    artisan: product.artisan
+      ? {
+          name: product.artisan.user?.name,
+          craftCategory: product.artisan.craftCategory,
+          village: product.artisan.village,
+          district: product.artisan.district,
+        }
+      : null,
+    featuredOrder: Number.POSITIVE_INFINITY,
+  };
+}
+
 export const products = [
   {
     id: 1,
@@ -108,14 +138,29 @@ export async function fetchApprovedProducts() {
     throw new Error(result?.message || `Request failed (${response.status}).`);
   }
 
-  return result.data.map((product) => ({
-    id: product._id,
-    name: product.name,
-    category:
-      artisanCategoryLabels[product.category] ||
-      product.category.replace(/[-_]/g, " "),
-    price: Number(product.price),
-    image: product.images?.[0]?.url || "",
-    featuredOrder: Number.POSITIVE_INFINITY,
-  }));
+  return result.data.map(normalizeApprovedProduct);
+}
+
+export async function fetchApprovedProduct(productId) {
+  let response;
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/products/${encodeURIComponent(productId)}`,
+    );
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error("Unable to reach the GramSetu backend.", {
+        cause: error,
+      });
+    }
+
+    throw error;
+  }
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success || !result.data) {
+    throw new Error(result?.message || `Request failed (${response.status}).`);
+  }
+
+  return normalizeApprovedProduct(result.data);
 }

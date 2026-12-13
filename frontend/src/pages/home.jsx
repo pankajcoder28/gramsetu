@@ -24,7 +24,21 @@ const categories = [
   "Textiles",
 ];
 
-function Home() {
+function Home({
+  heroHeading,
+  heroDescription,
+  heroFeatures,
+  heroVariant,
+  catalogEyebrow = "Made with purpose",
+  catalogHeading = "Explore Our Products",
+  catalogDescription = "Discover handcrafted products made by rural artisans and traditional producer communities.",
+  catalogCategories = categories,
+  catalogProducts = featuredProducts,
+  productSearchPlaceholder = "Search handcrafted products...",
+  loadApprovedArtisanProducts = true,
+  bulkHeading = "Looking for products in bulk?",
+  bulkDescription = "Connect with registered SHGs and discover collective procurement opportunities through Gramsetu.",
+}) {
   const user = getAuthenticatedUser();
   const favoritesStorageKey = `gramsetu.favorites.${user?.id || "guest"}`;
 
@@ -49,6 +63,8 @@ function Home() {
   });
 
   useEffect(() => {
+    if (!loadApprovedArtisanProducts) return undefined;
+
     let isMounted = true;
 
     fetchApprovedProducts()
@@ -70,20 +86,29 @@ function Home() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [loadApprovedArtisanProducts]);
 
   const allProducts = useMemo(
-    () => [...featuredProducts, ...artisanProducts],
-    [artisanProducts],
+    () => [
+      ...catalogProducts,
+      ...(loadApprovedArtisanProducts ? artisanProducts : []),
+    ],
+    [artisanProducts, catalogProducts, loadApprovedArtisanProducts],
   );
   const categoryOptions = useMemo(
     () => [
       ...new Set([
-        ...categories,
-        ...artisanProducts.map((item) => item.category),
+        ...catalogCategories,
+        ...(loadApprovedArtisanProducts
+          ? artisanProducts.map((item) => item.category)
+          : []),
       ]),
     ],
-    [artisanProducts],
+    [
+      artisanProducts,
+      catalogCategories,
+      loadApprovedArtisanProducts,
+    ],
   );
 
   // Search, filter and sort products.
@@ -130,7 +155,12 @@ function Home() {
     <main className="bg-[#faf9f5] text-[#183b2b]">
 
       {/* HERO SECTION */}
-      <GramSetuHero />
+      <GramSetuHero
+        heading={heroHeading}
+        description={heroDescription}
+        features={heroFeatures}
+        variant={heroVariant}
+      />
 
       {/* PRODUCTS SECTION */}
       <section
@@ -142,16 +172,15 @@ function Home() {
           {/* Heading */}
           <header>
             <p className="text-sm font-bold uppercase tracking-[0.2em] text-[#c1843e]">
-              Made with purpose
+              {catalogEyebrow}
             </p>
 
             <h2 className="mt-3 text-3xl font-extrabold sm:text-4xl">
-              Explore Our Products
+              {catalogHeading}
             </h2>
 
             <p className="mt-3 max-w-2xl leading-7 text-gray-600">
-              Discover handcrafted products made by rural artisans
-              and traditional producer communities.
+              {catalogDescription}
             </p>
           </header>
 
@@ -170,7 +199,7 @@ function Home() {
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search handcrafted products..."
+                placeholder={productSearchPlaceholder}
                 className="w-full rounded-xl border border-[#deddd3] bg-[#faf9f5] py-3 pl-11 pr-4 text-sm outline-none transition focus:border-[#347548] focus:ring-2 focus:ring-[#347548]/15"
               />
             </label>
@@ -218,7 +247,7 @@ function Home() {
             ))}
           </div>
 
-          {artisanProductsError && (
+          {loadApprovedArtisanProducts && artisanProductsError && (
             <p
               role="alert"
               className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
@@ -318,12 +347,13 @@ function Home() {
                           ₹{product.price.toLocaleString("en-IN")}
                         </span>
 
-                        <button
-                          type="button"
+                        <Link
+                          to={`/products/${product.id}`}
+                          state={{ product }}
                           className="w-full rounded-lg bg-[#1d563b] px-2 py-2 text-xs font-semibold text-white transition hover:bg-[#143d2a] sm:w-auto sm:px-4 sm:py-2.5 sm:text-sm"
                         >
                           View Product
-                        </button>
+                        </Link>
                       </div>
                     </div>
                   </article>
@@ -371,12 +401,11 @@ function Home() {
             </p>
 
             <h2 className="mt-3 text-2xl font-extrabold sm:text-3xl">
-              Looking for products in bulk?
+              {bulkHeading}
             </h2>
 
             <p className="mt-3 text-sm leading-7 text-green-100/75">
-              Connect with registered SHGs and discover collective
-              procurement opportunities through Gramsetu.
+              {bulkDescription}
             </p>
           </div>
 

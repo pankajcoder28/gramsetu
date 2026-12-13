@@ -11,6 +11,8 @@ import AuthLayout from "./layouts/AuthLayout";
 
 import Home from "./pages/home";
 import About from "./pages/About";
+import MfpPages from "./pages/MfpPages";
+import ProductDetails from "./pages/ProductDetails";
 import Producers from "./pages/Producers";
 import AdminDashboard from "./dashboards/AdminDashboard";
 import ArticianDashboard from "./dashboards/ArticianDashboard";
@@ -28,6 +30,11 @@ function App() {
       <Routes>
         <Route element={<PublicLayout />}>
           <Route path="/" element={<Home />} />
+          <Route path="/mfp" element={<MfpPages />} />
+          <Route
+            path="/products/:productId"
+            element={<ProductDetails />}
+          />
           <Route path="/about" element={<About />} />
           <Route path="/producers" element={<Producers />} />
         </Route>

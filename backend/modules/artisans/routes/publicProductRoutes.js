@@ -5,5 +5,6 @@ const publicProductController = require(
 );
 
 router.get("/", publicProductController.getProducts);
+router.get("/:productId", publicProductController.getProductById);
 
 module.exports = router;

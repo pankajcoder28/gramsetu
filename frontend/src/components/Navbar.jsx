@@ -9,7 +9,7 @@ import {
 
 const navigation = [
   { name: "Home", path: "/" },
-
+  { name: "MFP Products", path: "/mfp" },
   { name: "Producers", path: "/producers" },
   { name: "About", path: "/about" },
 ];
@@ -87,7 +87,7 @@ function Navbar() {
           className="flex items-center gap-2.5"
         >
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1d563b] text-white">
-            <Leaf size={23} />
+            <Leaf size={25} />
           </div>
 
           <div>
