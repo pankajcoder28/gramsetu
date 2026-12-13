@@ -7,32 +7,49 @@ const inventoryBatchSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.ObjectId,
             ref: "SHG",
             required: true,
-            index: true
+            index: true,
         },
 
         batchNumber: {
             type: String,
             required: true,
-            trim: true
+            trim: true,
         },
 
         itemName: {
             type: String,
             required: true,
-            trim: true
+            trim: true,
         },
 
         category: {
             type: String,
             enum: ["raw_material", "finished_product"],
             required: true,
-            index: true
+            index: true,
         },
 
         itemType: {
             type: String,
             trim: true,
-            default: null
+            default: null,
+            index: true,
+        },
+
+        // Links the batch to the master MFP product.
+        mfpProduct: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "MFPProduct",
+            default: null,
+            index: true,
+        },
+
+        // Grade assigned to this specific inventory batch.
+        grade: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "MFPGrade",
+            default: null,
+            index: true,
         },
 
         unit: {
@@ -46,72 +63,81 @@ const inventoryBatchSchema = new mongoose.Schema(
                 "piece",
                 "dozen",
                 "packet",
-                "bundle"
+                "bundle",
+                "quintal",
+                "tonne",
             ],
-            required: true
+            required: true,
         },
 
         quantityReceived: {
             type: Number,
             required: true,
-            min: 0
+            min: 0,
         },
 
         quantityAvailable: {
             type: Number,
             required: true,
-            min: 0
+            min: 0,
+        },
+
+        // Stock already committed to active allocations.
+        quantityReserved: {
+            type: Number,
+            default: 0,
+            min: 0,
         },
 
         reorderLevel: {
             type: Number,
             default: 0,
-            min: 0
+            min: 0,
         },
 
         unitCost: {
             type: Number,
             default: 0,
-            min: 0
+            min: 0,
         },
 
         supplierName: {
             type: String,
             trim: true,
-            default: null
+            default: null,
         },
 
         storageLocation: {
             type: String,
             trim: true,
-            default: "SHG premises"
+            default: "SHG premises",
         },
 
         receivedAt: {
             type: Date,
-            default: Date.now
+            default: Date.now,
         },
 
         expiryDate: {
             type: Date,
-            default: null
+            default: null,
         },
 
         status: {
             type: String,
             enum: ["active", "depleted", "expired", "inactive"],
             default: "active",
-            index: true
+            index: true,
         },
 
         notes: {
             type: String,
             trim: true,
-            default: null
-        }
+            default: null,
+        },
     },
     {
-        timestamps: true
+        timestamps: true,
     }
 );
 
@@ -123,9 +149,14 @@ inventoryBatchSchema.index(
 inventoryBatchSchema.index({
     shg: 1,
     category: 1,
-    status: 1
+    status: 1,
 });
 
+inventoryBatchSchema.index({
+    mfpProduct: 1,
+    grade: 1,
+    status: 1,
+});
 
 module.exports = mongoose.model(
     "InventoryBatch",

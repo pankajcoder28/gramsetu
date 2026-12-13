@@ -7,7 +7,6 @@ const SHG = require("../../shgs/models/shgModel");
 const { createStockMovement } = require("./stockMovementService");
 const AppError = require("../../../shared/utils/AppError");
 
-// Get the approved SHG profile belonging to the logged-in user
 const getSHGForUser = async (userId) => {
     const shg = await SHG.findOne({
         user: userId,
@@ -22,7 +21,6 @@ const getSHGForUser = async (userId) => {
     return shg;
 };
 
-// Add a new stock batch
 const addStock = async (userId, stockData) => {
     const shg = await getSHGForUser(userId);
 
@@ -31,6 +29,8 @@ const addStock = async (userId, stockData) => {
         itemName,
         category,
         itemType,
+        mfpProduct,
+        grade,
         unit,
         quantityReceived,
         reorderLevel,
@@ -42,9 +42,35 @@ const addStock = async (userId, stockData) => {
         notes
     } = stockData;
 
-    if (!Number.isFinite(Number(quantityReceived)) ||
-        Number(quantityReceived) <= 0) {
+    const amount = Number(quantityReceived);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
         throw new AppError("Received quantity must be greater than zero.", 400);
+    }
+
+    if (category === "raw_material" && (!mfpProduct || !grade)) {
+        throw new AppError(
+            "MFP product and grade are required for raw material inventory.",
+            400
+        );
+    }
+
+    if (category === "raw_material") {
+        const [productExists, gradeExists] = await Promise.all([
+            mongoose.model("MFPProduct").exists({
+                _id: mfpProduct,
+                isActive: true
+            }),
+            mongoose.model("MFPGrade").exists({
+                _id: grade,
+                mfpProduct,
+                isActive: true
+            })
+        ]);
+
+        if (!productExists || !gradeExists) {
+            throw new AppError("Invalid MFP product or grade.", 400);
+        }
     }
 
     const existingBatch = await InventoryBatch.findOne({
@@ -62,9 +88,12 @@ const addStock = async (userId, stockData) => {
         itemName,
         category,
         itemType,
+        mfpProduct: mfpProduct || null,
+        grade: grade || null,
         unit,
-        quantityReceived,
-        quantityAvailable: quantityReceived,
+        quantityReceived: amount,
+        quantityAvailable: amount,
+        quantityReserved: 0,
         reorderLevel,
         unitCost,
         supplierName,
@@ -80,9 +109,9 @@ const addStock = async (userId, stockData) => {
             shg: shg._id,
             inventoryBatch: batch._id,
             movementType: "stock_in",
-            quantity: quantityReceived,
+            quantity: amount,
             previousQuantity: 0,
-            newQuantity: quantityReceived,
+            newQuantity: amount,
             unit,
             source: supplierName ? "supplier" : "manual",
             destination: "shg",
@@ -91,7 +120,6 @@ const addStock = async (userId, stockData) => {
             remarks: "Initial stock received."
         });
     } catch (error) {
-        // Remove the batch if its initial movement record cannot be saved.
         await InventoryBatch.deleteOne({ _id: batch._id });
         throw error;
     }
@@ -99,7 +127,6 @@ const addStock = async (userId, stockData) => {
     return batch;
 };
 
-// Get all inventory batches belonging to the SHG
 const getInventory = async (userId, filters = {}) => {
     const shg = await getSHGForUser(userId);
 
@@ -118,15 +145,20 @@ const getInventory = async (userId, filters = {}) => {
     if (status) query.status = status;
 
     if (search) {
-        query.itemName = {
-            $regex: search,
-            $options: "i"
-        };
+        query.itemName = { $regex: search, $options: "i" };
     }
 
     if (lowStock === "true" || lowStock === true) {
         query.$expr = {
-            $lte: ["$quantityAvailable", "$reorderLevel"]
+            $lte: [
+                {
+                    $subtract: [
+                        "$quantityAvailable",
+                        { $ifNull: ["$quantityReserved", 0] }
+                    ]
+                },
+                "$reorderLevel"
+            ]
         };
 
         query.status = "active";
@@ -141,7 +173,6 @@ const getInventory = async (userId, filters = {}) => {
             .sort({ updatedAt: -1 })
             .skip(skip)
             .limit(pageLimit),
-
         InventoryBatch.countDocuments(query)
     ]);
 
@@ -156,7 +187,6 @@ const getInventory = async (userId, filters = {}) => {
     };
 };
 
-// Get one batch belonging to the logged-in SHG
 const getInventoryBatch = async (userId, batchId) => {
     if (!mongoose.isValidObjectId(batchId)) {
         throw new AppError("Invalid inventory batch ID.", 400);
@@ -176,7 +206,6 @@ const getInventoryBatch = async (userId, batchId) => {
     return batch;
 };
 
-// Consume stock, normally for production
 const consumeStock = async (userId, batchId, quantity, remarks = null) => {
     if (!mongoose.isValidObjectId(batchId)) {
         throw new AppError("Invalid inventory batch ID.", 400);
@@ -201,20 +230,32 @@ const consumeStock = async (userId, batchId, quantity, remarks = null) => {
     }
 
     const previousQuantity = batch.quantityAvailable;
+    const reservedQuantity = batch.quantityReserved || 0;
+    const unreservedQuantity = previousQuantity - reservedQuantity;
 
-    if (previousQuantity < amount) {
-        throw new AppError("Insufficient stock available.", 400);
+    if (unreservedQuantity < amount) {
+        throw new AppError("Insufficient unreserved stock.", 400);
     }
 
     const newQuantity = previousQuantity - amount;
 
-    // Conditional update prevents stock from becoming negative.
     const updatedBatch = await InventoryBatch.findOneAndUpdate(
         {
             _id: batch._id,
             shg: shg._id,
             status: "active",
-            quantityAvailable: { $gte: amount }
+            quantityAvailable: { $gte: amount },
+            $expr: {
+                $gte: [
+                    {
+                        $subtract: [
+                            "$quantityAvailable",
+                            { $ifNull: ["$quantityReserved", 0] }
+                        ]
+                    },
+                    amount
+                ]
+            }
         },
         {
             $inc: { quantityAvailable: -amount },
@@ -248,13 +289,9 @@ const consumeStock = async (userId, batchId, quantity, remarks = null) => {
             remarks
         });
     } catch (error) {
-        // Compensate if movement history could not be recorded.
         await InventoryBatch.updateOne(
             { _id: batch._id, shg: shg._id },
-            {
-                $inc: { quantityAvailable: amount },
-                $set: { status: "active" }
-            }
+            { $inc: { quantityAvailable: amount } }
         );
 
         throw error;
@@ -263,7 +300,6 @@ const consumeStock = async (userId, batchId, quantity, remarks = null) => {
     return updatedBatch;
 };
 
-// Manually adjust the available quantity of a batch
 const adjustStock = async (userId, batchId, newQuantity, remarks) => {
     if (!mongoose.isValidObjectId(batchId)) {
         throw new AppError("Invalid inventory batch ID.", 400);
@@ -292,6 +328,15 @@ const adjustStock = async (userId, batchId, newQuantity, remarks) => {
     }
 
     const previousQuantity = batch.quantityAvailable;
+    const reservedQuantity = batch.quantityReserved || 0;
+
+    if (amount < reservedQuantity) {
+        throw new AppError(
+            "Adjusted quantity cannot be lower than reserved stock.",
+            400
+        );
+    }
+
     const difference = Math.abs(amount - previousQuantity);
 
     if (difference === 0) {
@@ -302,7 +347,8 @@ const adjustStock = async (userId, batchId, newQuantity, remarks) => {
         {
             _id: batch._id,
             shg: shg._id,
-            quantityAvailable: previousQuantity
+            quantityAvailable: previousQuantity,
+            quantityReserved: reservedQuantity
         },
         {
             $set: {
@@ -336,7 +382,6 @@ const adjustStock = async (userId, batchId, newQuantity, remarks) => {
             remarks
         });
     } catch (error) {
-        // Restore the previous quantity if history recording fails.
         await InventoryBatch.updateOne(
             {
                 _id: batch._id,

@@ -22,10 +22,28 @@ const validateAddStock = [
         .optional({ nullable: true })
         .trim(),
 
+    body("mfpProduct")
+        .if(body("category").equals("raw_material"))
+        .notEmpty()
+        .withMessage("MFP product is required for raw material.")
+        .bail()
+        .isMongoId()
+        .withMessage("Invalid MFP product ID."),
+
+    body("grade")
+        .if(body("category").equals("raw_material"))
+        .notEmpty()
+        .withMessage("MFP grade is required for raw material.")
+        .bail()
+        .isMongoId()
+        .withMessage("Invalid MFP grade ID."),
+
     body("unit")
         .isIn([
             "kg",
             "gram",
+            "quintal",
+            "tonne",
             "litre",
             "ml",
             "metre",
