@@ -168,6 +168,15 @@ const getMyProducts = async (userId) => {
     }).sort({ createdAt: -1 });
 };
 
+const getApprovedProducts = async () => {
+    return ArtisanProduct.find({
+        approvalStatus: "approved",
+        isActive: true,
+    })
+        .select("name description category price availableQuantity images createdAt")
+        .sort({ createdAt: -1 });
+};
+
 // ==========================================
 // GET SINGLE PRODUCT
 // ==========================================
@@ -399,6 +408,7 @@ const submitProduct = async (userId, productId) => {
 module.exports = {
     createProduct,
     getMyProducts,
+    getApprovedProducts,
     getProductById,
     updateProduct,
     deleteProduct,

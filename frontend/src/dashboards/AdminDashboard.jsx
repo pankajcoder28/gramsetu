@@ -9,19 +9,23 @@ import {
   Eye,
   FileText,
   MapPin,
+  PackagePlus,
   RefreshCw,
   Search,
   ShieldCheck,
   UserRound,
+  Users,
   X,
   XCircle,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { DashboardMenuButton, DashboardSidebar } from "./DashboardNavigation";
 import { getAuthToken, getAuthenticatedUser } from "../auth/user/authService";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000/api/v1"
 ).replace(/\/+$/, "");
+const ADMIN_API_BASE_URL = `${API_BASE_URL.replace(/\/v1$/, "")}/admin`;
 const PAGE_SIZE = 10;
 
 const statusOptions = [
@@ -42,6 +46,7 @@ const statusLabels = {
   approved: "Approved",
   rejected: "Rejected",
   resubmission_required: "Resubmission required",
+  draft: "Draft",
 };
 
 const statusClasses = {
@@ -53,9 +58,13 @@ const statusClasses = {
   approved: "bg-emerald-100 text-emerald-800",
   rejected: "bg-red-100 text-red-800",
   resubmission_required: "bg-orange-100 text-orange-800",
+  draft: "bg-gray-100 text-gray-700",
 };
 
-async function adminRequest(path, { method = "GET", body } = {}) {
+async function adminRequest(
+  path,
+  { method = "GET", body, baseUrl = API_BASE_URL } = {},
+) {
   const token = getAuthToken();
   if (!token) {
     throw new Error("Your admin session has expired. Please sign in again.");
@@ -63,10 +72,10 @@ async function adminRequest(path, { method = "GET", body } = {}) {
 
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(`${baseUrl}${path}`, {
       method,
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${token.trim()}`,
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
@@ -112,6 +121,31 @@ function formatDate(value) {
 function AdminDashboard() {
   const user = getAuthenticatedUser();
   const [applications, setApplications] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [shgApplications, setShgApplications] = useState([]);
+  const [shgStatusFilter, setShgStatusFilter] = useState("pending");
+  const [shgPage, setShgPage] = useState(1);
+  const [shgPagination, setShgPagination] = useState({
+    page: 1,
+    total: 0,
+    totalPages: 1,
+  });
+  const [shgCounts, setShgCounts] = useState({
+    total: 0,
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+    resubmission_required: 0,
+    not_submitted: 0,
+  });
+  const [shgReviewRemarks, setShgReviewRemarks] = useState({});
+  const [shgBusyAction, setShgBusyAction] = useState("");
+  const [isShgsLoading, setIsShgsLoading] = useState(true);
+  const [shgLoadError, setShgLoadError] = useState("");
+  const [shgReloadKey, setShgReloadKey] = useState(0);
+  const [productStatusFilter, setProductStatusFilter] = useState("pending");
+  const [productRemarks, setProductRemarks] = useState("");
+  const [productBusyAction, setProductBusyAction] = useState("");
   const [stats, setStats] = useState({
     total: 0,
     pending: 0,
@@ -133,6 +167,7 @@ function AdminDashboard() {
   const [busyAction, setBusyAction] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setIsLoading(true);
@@ -188,6 +223,113 @@ function AdminDashboard() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  const loadProducts = useCallback(async () => {
+    try {
+      const query = new URLSearchParams({
+        page: "1",
+        limit: "100",
+      });
+      if (productStatusFilter !== "all") {
+        query.set("status", productStatusFilter);
+      }
+
+      const result = await adminRequest(`/products?${query.toString()}`, {
+        baseUrl: ADMIN_API_BASE_URL,
+      });
+      setProducts(result.products || []);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to load artisan products.",
+      );
+    }
+  }, [productStatusFilter]);
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    const query = new URLSearchParams({
+      status: shgStatusFilter,
+      page: String(shgPage),
+      limit: "10",
+    });
+
+    adminRequest(`/shgs/verification?${query.toString()}`, {
+      baseUrl: ADMIN_API_BASE_URL,
+    })
+      .then((result) => {
+        if (!isCurrent) return;
+        setShgApplications(result.applications || []);
+        setShgPagination(
+          result.pagination || { page: shgPage, total: 0, totalPages: 1 },
+        );
+        setShgCounts(result.counts || {
+          total: 0,
+          pending: 0,
+          approved: 0,
+          rejected: 0,
+          resubmission_required: 0,
+          not_submitted: 0,
+        });
+        setShgLoadError("");
+      })
+      .catch((error) => {
+        if (!isCurrent) return;
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Unable to load SHG applications.";
+        setShgLoadError(message);
+        toast.error(message);
+      })
+      .finally(() => {
+        if (isCurrent) {
+          setIsShgsLoading(false);
+        }
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [shgPage, shgReloadKey, shgStatusFilter]);
+
+  const reviewSHG = async (shgId, status) => {
+    const remarks = shgReviewRemarks[shgId]?.trim() || "";
+    if (status !== "approved" && !remarks) {
+      toast.error("Add a remark before rejecting or requesting resubmission.");
+      return;
+    }
+
+    setShgBusyAction(`${shgId}-${status}`);
+    try {
+      const result = await adminRequest(`/shgs/${shgId}/review`, {
+        method: "PATCH",
+        baseUrl: ADMIN_API_BASE_URL,
+        body: { status, remarks },
+      });
+      setShgReviewRemarks((current) => {
+        const next = { ...current };
+        delete next[shgId];
+        return next;
+      });
+      toast.success(result.message || "SHG application review saved.");
+      setIsShgsLoading(true);
+      setShgReloadKey((current) => current + 1);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to review the SHG application.",
+      );
+    } finally {
+      setShgBusyAction("");
+    }
+  };
 
   const visibleApplications = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -317,6 +459,41 @@ function AdminDashboard() {
     }
   };
 
+  const reviewProduct = async (productId, status) => {
+    if (status === "rejected" && !productRemarks.trim()) {
+      toast.error("Add a remark before rejecting a product.");
+      return;
+    }
+
+    setProductBusyAction(`${productId}-${status}`);
+    try {
+      const result = await adminRequest(
+        `/products/${productId}/review`,
+        {
+          method: "PATCH",
+          baseUrl: ADMIN_API_BASE_URL,
+          body: {
+            status,
+            remarks: productRemarks.trim() || undefined,
+          },
+        },
+      );
+      setProducts((currentProducts) =>
+        currentProducts.filter((product) => product._id !== productId),
+      );
+      setProductRemarks("");
+      toast.success(result.message || "Product review saved.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to review the product.",
+      );
+    } finally {
+      setProductBusyAction("");
+    }
+  };
+
   if (!user) {
     return <Navigate to="/admin/login" replace />;
   }
@@ -335,7 +512,11 @@ function AdminDashboard() {
 
   return (
     <div className="min-h-screen bg-[#f6f7f4] text-[#183b2b] lg:flex">
-      <aside className="bg-[#1d563b] px-5 py-5 text-white lg:min-h-screen lg:w-64 lg:shrink-0 lg:px-6 lg:py-8">
+      <DashboardSidebar
+        id="admin-dashboard-menu"
+        isOpen={isMenuOpen}
+        onClose={() => setIsMenuOpen(false)}
+      >
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10">
             <ShieldCheck size={24} className="text-[#e3aa62]" />
@@ -346,9 +527,10 @@ function AdminDashboard() {
           </div>
         </div>
 
-        <nav className="mt-8 flex gap-2 lg:flex-col">
+        <nav aria-label="Admin dashboard" className="mt-8 flex flex-col gap-2">
           <a
             href="#overview"
+            onClick={() => setIsMenuOpen(false)}
             className="flex items-center gap-3 rounded-xl bg-white/10 px-4 py-3 text-sm font-semibold"
           >
             <ShieldCheck size={18} />
@@ -356,10 +538,27 @@ function AdminDashboard() {
           </a>
           <a
             href="#applications"
+            onClick={() => setIsMenuOpen(false)}
             className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-green-100/80 transition hover:bg-white/10 hover:text-white"
           >
             <UserRound size={18} />
             Artisan applications
+          </a>
+          <a
+            href="#shgs"
+            onClick={() => setIsMenuOpen(false)}
+            className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-green-100/80 transition hover:bg-white/10 hover:text-white"
+          >
+            <Users size={18} />
+            SHG applications
+          </a>
+          <a
+            href="#products"
+            onClick={() => setIsMenuOpen(false)}
+            className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-green-100/80 transition hover:bg-white/10 hover:text-white"
+          >
+            <PackagePlus size={18} />
+            Artisan products
           </a>
         </nav>
 
@@ -373,9 +572,17 @@ function AdminDashboard() {
             Back to website
           </a>
         </div>
-      </aside>
+      </DashboardSidebar>
 
       <main id="overview" className="min-w-0 flex-1 px-4 py-6 sm:px-7 lg:px-10 lg:py-9">
+        <div className="mb-6 flex items-center gap-3 lg:hidden">
+          <DashboardMenuButton
+            controls="admin-dashboard-menu"
+            expanded={isMenuOpen}
+            onClick={() => setIsMenuOpen(true)}
+          />
+          <span className="text-sm font-bold text-[#1d563b]">Admin console</span>
+        </div>
         <div className="mx-auto max-w-7xl">
           <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -386,21 +593,28 @@ function AdminDashboard() {
                 Dashboard
               </h1>
               <p className="mt-2 text-sm text-gray-600">
-                Review artisan applications and verification documents.
+                Review artisan and SHG applications and verification documents.
               </p>
             </div>
             <button
               type="button"
-              onClick={loadDashboard}
-              disabled={isLoading}
+              onClick={() => {
+                loadDashboard();
+                setIsShgsLoading(true);
+                setShgReloadKey((current) => current + 1);
+              }}
+              disabled={isLoading || isShgsLoading}
               className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-[#dfe5dc] bg-white px-4 py-2.5 text-sm font-semibold transition hover:bg-[#f4f6f1] disabled:cursor-not-allowed disabled:opacity-60 sm:self-auto"
             >
-              <RefreshCw size={16} className={isLoading ? "animate-spin" : ""} />
+              <RefreshCw
+                size={16}
+                className={isLoading || isShgsLoading ? "animate-spin" : ""}
+              />
               Refresh
             </button>
           </header>
 
-          <section className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <section className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
             {[
               {
                 label: "All applications",
@@ -425,6 +639,12 @@ function AdminDashboard() {
                 value: stats.rejected,
                 icon: XCircle,
                 tint: "bg-red-50 text-red-700",
+              },
+              {
+                label: "Total SHGs",
+                value: shgCounts.total,
+                icon: Users,
+                tint: "bg-blue-50 text-blue-700",
               },
             ].map((stat) => {
               const Icon = stat.icon;
@@ -602,6 +822,388 @@ function AdminDashboard() {
                 </button>
               </div>
             </div>
+          </section>
+
+          <section
+            id="shgs"
+            className="mt-8 rounded-2xl border border-[#e4e8df] bg-white shadow-sm"
+          >
+            <div className="flex flex-col gap-4 border-b border-[#edf0e9] p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-lg font-bold">SHG applications</h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  {shgCounts.total} registered SHG
+                  {shgCounts.total === 1 ? "" : "s"} · {shgCounts.pending || 0} pending review
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">
+                    Approved: {shgCounts.approved || 0}
+                  </span>
+                  <span className="rounded-full bg-red-50 px-2.5 py-1 font-semibold text-red-700">
+                    Rejected: {shgCounts.rejected || 0}
+                  </span>
+                  <span className="rounded-full bg-gray-100 px-2.5 py-1 font-semibold text-gray-700">
+                    Not submitted: {shgCounts.not_submitted || 0}
+                  </span>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <label>
+                  <span className="sr-only">Filter SHG application status</span>
+                  <select
+                    value={shgStatusFilter}
+                    onChange={(event) => {
+                      setIsShgsLoading(true);
+                      setShgPage(1);
+                      setShgStatusFilter(event.target.value);
+                    }}
+                    className="rounded-lg border border-[#dfe5dc] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#347548]"
+                  >
+                    <option value="pending">Pending review</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="resubmission_required">Resubmission required</option>
+                    <option value="not_submitted">Not submitted</option>
+                    <option value="all">All SHGs</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsShgsLoading(true);
+                    setShgReloadKey((current) => current + 1);
+                  }}
+                  disabled={isShgsLoading}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#dfe5dc] px-3 py-2 text-sm font-semibold hover:bg-[#f7f8f5] disabled:opacity-50"
+                >
+                  <RefreshCw
+                    size={15}
+                    className={isShgsLoading ? "animate-spin" : ""}
+                  />
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            {shgLoadError && (
+              <div className="m-5 flex items-start gap-3 rounded-xl bg-red-50 p-4 text-sm text-red-800">
+                <AlertCircle size={18} className="mt-0.5 shrink-0" />
+                <p>{shgLoadError}</p>
+              </div>
+            )}
+
+            {isShgsLoading ? (
+              <div className="flex items-center justify-center gap-3 px-5 py-16 text-sm text-gray-500">
+                <RefreshCw size={18} className="animate-spin" />
+                Loading SHG applications…
+              </div>
+            ) : shgApplications.length === 0 ? (
+              <div className="px-5 py-16 text-center">
+                <Users size={34} className="mx-auto text-gray-400" />
+                <h3 className="mt-3 font-semibold">No SHG applications found</h3>
+                <p className="mt-1 text-sm text-gray-500">
+                  Try another status filter or refresh the list.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-4 p-5 lg:grid-cols-2">
+                {shgApplications.map((shg) => {
+                  const submittedAt =
+                    shg.applicationHistory?.filter(
+                      (entry) => entry.status === "pending",
+                    ).at(-1)?.changedAt || shg.createdAt;
+                  const shgLocation = [
+                    shg.village || shg.address?.village,
+                    shg.district || shg.address?.district,
+                    shg.state || shg.address?.state,
+                  ]
+                    .filter(Boolean)
+                    .join(", ");
+                  const isPending = shg.verificationStatus === "pending";
+
+                  return (
+                    <article
+                      key={shg._id}
+                      className="rounded-xl border border-[#e4e8df] p-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <h3 className="font-bold">
+                            {shg.groupName || shg.name || "Unnamed SHG"}
+                          </h3>
+                          <p className="mt-1 text-xs text-gray-500">
+                            {shg.user?.name || shg.contactPerson || "Contact not provided"}
+                            {shg.user?.email ? ` · ${shg.user.email}` : ""}
+                          </p>
+                        </div>
+                        <StatusBadge status={shg.verificationStatus} />
+                      </div>
+
+                      <div className="mt-4 grid gap-2 text-xs text-gray-600 sm:grid-cols-2">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Users size={14} />
+                          {shg.totalMembers
+                            ? `${shg.totalMembers} members`
+                            : "Member count not provided"}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin size={14} />
+                          {shgLocation || "Location not provided"}
+                        </span>
+                        <span>
+                          Registration: {shg.registrationNumber || "Not provided"}
+                        </span>
+                        <span>Submitted: {formatDate(submittedAt)}</span>
+                      </div>
+
+                      {shg.latestAdminRemarks && (
+                        <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                          Previous review: {shg.latestAdminRemarks}
+                        </p>
+                      )}
+
+                      {isPending && (
+                        <div className="mt-4 border-t border-[#edf0e9] pt-4">
+                          <label className="block text-xs font-semibold">
+                            Review remarks
+                            <textarea
+                              rows={2}
+                              value={shgReviewRemarks[shg._id] || ""}
+                              onChange={(event) =>
+                                setShgReviewRemarks((current) => ({
+                                  ...current,
+                                  [shg._id]: event.target.value,
+                                }))
+                              }
+                              placeholder="Required to reject or request changes"
+                              className="mt-2 w-full resize-y rounded-lg border border-[#dfe5dc] px-3 py-2 text-sm font-normal outline-none focus:border-[#347548]"
+                            />
+                          </label>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => reviewSHG(shg._id, "approved")}
+                              disabled={shgBusyAction !== ""}
+                              className="rounded-lg bg-[#1d563b] px-3 py-2 text-xs font-semibold text-white hover:bg-[#16452f] disabled:opacity-50"
+                            >
+                              {shgBusyAction === `${shg._id}-approved`
+                                ? "Approving…"
+                                : "Approve"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => reviewSHG(shg._id, "rejected")}
+                              disabled={shgBusyAction !== ""}
+                              className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                            >
+                              {shgBusyAction === `${shg._id}-rejected`
+                                ? "Rejecting…"
+                                : "Reject"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                reviewSHG(shg._id, "resubmission_required")
+                              }
+                              disabled={shgBusyAction !== ""}
+                              className="rounded-lg border border-orange-200 px-3 py-2 text-xs font-semibold text-orange-800 hover:bg-orange-50 disabled:opacity-50"
+                            >
+                              {shgBusyAction ===
+                              `${shg._id}-resubmission_required`
+                                ? "Requesting…"
+                                : "Request changes"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between border-t border-[#edf0e9] px-5 py-4">
+              <p className="text-xs text-gray-500">
+                Page {shgPagination.page || shgPage} of {shgPagination.totalPages || 1}
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsShgsLoading(true);
+                    setShgPage((current) => Math.max(1, current - 1));
+                  }}
+                  disabled={shgPage <= 1 || isShgsLoading}
+                  aria-label="Previous SHG page"
+                  className="rounded-lg border border-[#dfe5dc] p-2 disabled:opacity-40"
+                >
+                  <ChevronLeft size={17} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsShgsLoading(true);
+                    setShgPage((current) =>
+                      Math.min(shgPagination.totalPages || 1, current + 1),
+                    );
+                  }}
+                  disabled={
+                    shgPage >= (shgPagination.totalPages || 1) || isShgsLoading
+                  }
+                  aria-label="Next SHG page"
+                  className="rounded-lg border border-[#dfe5dc] p-2 disabled:opacity-40"
+                >
+                  <ChevronRight size={17} />
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="products"
+            className="mt-8 rounded-2xl border border-[#e4e8df] bg-white shadow-sm"
+          >
+            <div className="flex flex-col gap-4 border-b border-[#edf0e9] p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-lg font-bold">Artisan product approvals</h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  Review products submitted by verified artisans.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <label>
+                  <span className="sr-only">Filter product status</span>
+                  <select
+                    value={productStatusFilter}
+                    onChange={(event) =>
+                      setProductStatusFilter(event.target.value)
+                    }
+                    className="rounded-lg border border-[#dfe5dc] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#347548]"
+                  >
+                    <option value="pending">Pending approval</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="all">All products</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={loadProducts}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#dfe5dc] px-3 py-2 text-sm font-semibold hover:bg-[#f7f8f5]"
+                >
+                  <RefreshCw size={15} />
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            {products.length === 0 ? (
+              <div className="px-5 py-16 text-center">
+                <PackagePlus size={34} className="mx-auto text-gray-400" />
+                <h3 className="mt-3 font-semibold">No products found</h3>
+                <p className="mt-1 text-sm text-gray-500">
+                  Submitted products will appear here for review.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-4 p-5 lg:grid-cols-2">
+                {products.map((product) => {
+                  const artisan = product.artisan || {};
+                  const artisanUser = artisan.user || {};
+                  const isPending = product.approvalStatus === "pending";
+
+                  return (
+                    <article
+                      key={product._id}
+                      className="overflow-hidden rounded-xl border border-[#e4e8df]"
+                    >
+                      {product.images?.[0]?.url && (
+                        <img
+                          src={product.images[0].url}
+                          alt={product.name}
+                          className="h-48 w-full object-cover"
+                        />
+                      )}
+                      <div className="p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <h3 className="font-bold">{product.name}</h3>
+                            <p className="mt-1 text-xs text-gray-500">
+                              {artisanUser.name || "Unknown artisan"} ·{" "}
+                              {artisanUser.email || "No email"}
+                            </p>
+                          </div>
+                          <StatusBadge status={product.approvalStatus} />
+                        </div>
+
+                        <p className="mt-3 line-clamp-3 text-sm text-gray-600">
+                          {product.description}
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
+                          <span>₹{Number(product.price).toLocaleString("en-IN")}</span>
+                          <span>{product.availableQuantity} in stock</span>
+                          <span className="capitalize">{product.category}</span>
+                          <span>{formatDate(product.createdAt)}</span>
+                        </div>
+
+                        {isPending && (
+                          <div className="mt-4 border-t border-[#edf0e9] pt-4">
+                            <label>
+                              <span className="mb-2 block text-xs font-semibold">
+                                Review remarks
+                              </span>
+                              <textarea
+                                rows={2}
+                                value={productRemarks}
+                                onChange={(event) =>
+                                  setProductRemarks(event.target.value)
+                                }
+                                placeholder="Add notes for the artisan"
+                                className="w-full resize-y rounded-lg border border-[#dfe5dc] px-3 py-2 text-sm outline-none focus:border-[#347548]"
+                              />
+                            </label>
+                            <div className="mt-3 flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  reviewProduct(product._id, "approved")
+                                }
+                                disabled={productBusyAction !== ""}
+                                className="rounded-lg bg-[#1d563b] px-3 py-2 text-xs font-semibold text-white hover:bg-[#16452f] disabled:opacity-50"
+                              >
+                                {productBusyAction ===
+                                `${product._id}-approved`
+                                  ? "Approving…"
+                                  : "Approve"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  reviewProduct(product._id, "rejected")
+                                }
+                                disabled={productBusyAction !== ""}
+                                className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                              >
+                                {productBusyAction ===
+                                `${product._id}-rejected`
+                                  ? "Rejecting…"
+                                  : "Reject"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {!isPending && product.adminRemarks && (
+                          <p className="mt-4 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
+                            Review: {product.adminRemarks}
+                          </p>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {selected && (

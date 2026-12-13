@@ -265,3 +265,76 @@ exports.getMe = async (req, res, next) => {
         next(error);
     }
 };
+
+// UPDATE LOGGED-IN USER PROFILE
+exports.updateMe = async (req, res, next) => {
+    try {
+        const updates = req.body;
+        const allowedFields = ["name", "phone"];
+        const suppliedFields = Object.keys(updates || {});
+
+        if (
+            !updates ||
+            typeof updates !== "object" ||
+            Array.isArray(updates) ||
+            suppliedFields.length === 0 ||
+            suppliedFields.some((field) => !allowedFields.includes(field))
+        ) {
+            return next(new AppError("Provide valid profile details to update.", 400));
+        }
+
+        if (Object.prototype.hasOwnProperty.call(updates, "name")) {
+            if (typeof updates.name !== "string" || !updates.name.trim()) {
+                return next(new AppError("Name cannot be empty.", 400));
+            }
+
+            if (updates.name.trim().length > 100) {
+                return next(new AppError("Name cannot exceed 100 characters.", 400));
+            }
+
+            req.user.name = updates.name.trim();
+        }
+
+        if (Object.prototype.hasOwnProperty.call(updates, "phone")) {
+            if (
+                updates.phone !== null &&
+                typeof updates.phone !== "string"
+            ) {
+                return next(new AppError("Invalid phone number.", 400));
+            }
+
+            const normalizedPhone =
+                typeof updates.phone === "string" ? updates.phone.trim() : "";
+
+            if (normalizedPhone && !/^\+?[0-9]{10,15}$/.test(normalizedPhone)) {
+                return next(new AppError("Please provide a valid mobile number.", 400));
+            }
+
+            req.user.phone = normalizedPhone || null;
+        }
+
+        await req.user.save();
+
+        res.status(200).json({
+            success: true,
+            data: {
+                user: {
+                    id: req.user._id,
+                    name: req.user.name,
+                    email: req.user.email,
+                    phone: req.user.phone,
+                    role: req.user.role,
+                    isActive: req.user.isActive,
+                    isEmailVerified: req.user.isEmailVerified,
+                    isPhoneVerified: req.user.isPhoneVerified,
+                },
+            },
+        });
+    } catch (error) {
+        if (error.code === 11000 && error.keyPattern?.phone) {
+            return next(new AppError("This phone number is already registered.", 409));
+        }
+
+        next(error);
+    }
+};

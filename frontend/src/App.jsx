@@ -14,10 +14,13 @@ import About from "./pages/About";
 import Producers from "./pages/Producers";
 import AdminDashboard from "./dashboards/AdminDashboard";
 import ArticianDashboard from "./dashboards/ArticianDashboard";
+import ShgDashboard from "./dashboards/ShgDashboard";
+import UserDashboard from "./dashboards/UserDashboard";
 
 import Login from "./auth/user/pages/login";
 import AdminLogin from "./auth/admin/pages/Login";
 import Register from "./auth/user/pages/Register";
+import UserRegister from "./auth/user/pages/UserRegister";
 
 function App() {
   return (
@@ -32,11 +35,14 @@ function App() {
         <Route element={<AuthLayout />}>
           <Route path="/login" element={<Login />} />
           <Route path="/admin/login" element={<AdminLogin />} />
-          <Route path="/register" element={<Register />} />
+          <Route path="/register" element={<UserRegister />} />
+          <Route path="/register/other" element={<Register />} />
         </Route>
 
         <Route path="/admin" element={<AdminDashboard />} />
         <Route path="/artisan" element={<ArticianDashboard />} />
+        <Route path="/shg" element={<ShgDashboard />} />
+        <Route path="/user" element={<UserDashboard />} />
 
         {/* Redirect old product URL */}
         <Route

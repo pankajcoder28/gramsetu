@@ -1,6 +1,6 @@
 
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   Heart,
   Search,
@@ -10,85 +10,11 @@ import {
 } from "lucide-react";
 
 import GramSetuHero from "../components/GramSetuHero";
-import clayImage from "../assets/clay .jpeg";
-import homeDecorImage from "../assets/home decor.jpeg";
-import kitchenImage from "../assets/kitchen.jpeg";
-import textileImage from "../assets/textile.jpeg";
-
-const products = [
-  {
-    id: 1,
-    name: "Handwoven Tassel Wall Hanging",
-    category: "Home Decor",
-    price: 799,
-    rating: 4.9,
-    reviews: 86,
-    image: homeDecorImage,
-  },
-  {
-    id: 2,
-    name: "Traditional Bamboo Basket",
-    category: "Kitchen & Living",
-    price: 649,
-    rating: 4.8,
-    reviews: 64,
-    image: kitchenImage,
-  },
-  {
-    id: 3,
-    name: "Handmade Clay Serving Set",
-    category: "Kitchenware",
-    price: 1099,
-    rating: 4.7,
-    reviews: 52,
-    image: clayImage,
-  },
-  {
-    id: 4,
-    name: "Natural Fiber Table Runner",
-    category: "Textiles",
-    price: 549,
-    rating: 4.9,
-    reviews: 97,
-    image: textileImage,
-  },
-  {
-    id: 5,
-    name: "Hand-painted Ceramic Vase",
-    category: "Home Decor",
-    price: 899,
-    rating: 4.6,
-    reviews: 41,
-    image: homeDecorImage,
-  },
-  {
-    id: 6,
-    name: "Woven Storage Organizer",
-    category: "Kitchen & Living",
-    price: 749,
-    rating: 4.8,
-    reviews: 73,
-    image: kitchenImage,
-  },
-  {
-    id: 7,
-    name: "Terracotta Spice Bowls",
-    category: "Kitchenware",
-    price: 499,
-    rating: 4.7,
-    reviews: 58,
-    image: clayImage,
-  },
-  {
-    id: 8,
-    name: "Block-printed Cotton Cushion",
-    category: "Textiles",
-    price: 699,
-    rating: 4.9,
-    reviews: 104,
-    image: textileImage,
-  },
-];
+import { getAuthenticatedUser } from "../auth/user/authService";
+import {
+  fetchApprovedProducts,
+  products as featuredProducts,
+} from "../data/products";
 
 const categories = [
   "All",
@@ -99,18 +25,72 @@ const categories = [
 ];
 
 function Home() {
-  const location = useLocation();
+  const user = getAuthenticatedUser();
+  const favoritesStorageKey = `gramsetu.favorites.${user?.id || "guest"}`;
 
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
   const [sortBy, setSortBy] = useState("featured");
-  const [favorites, setFavorites] = useState([]);
+  const [artisanProducts, setArtisanProducts] = useState([]);
+  const [artisanProductsError, setArtisanProductsError] = useState("");
+  const [favorites, setFavorites] = useState(() => {
+    try {
+      const savedFavorites = JSON.parse(
+        window.localStorage.getItem(favoritesStorageKey) || "[]",
+      );
+      return Array.isArray(savedFavorites)
+        ? savedFavorites.filter(
+            (id) => Number.isInteger(id) || typeof id === "string",
+          )
+        : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    let isMounted = true;
+
+    fetchApprovedProducts()
+      .then((loadedProducts) => {
+        if (isMounted) {
+          setArtisanProducts(loadedProducts);
+        }
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setArtisanProductsError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load approved artisan products.",
+          );
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const allProducts = useMemo(
+    () => [...featuredProducts, ...artisanProducts],
+    [artisanProducts],
+  );
+  const categoryOptions = useMemo(
+    () => [
+      ...new Set([
+        ...categories,
+        ...artisanProducts.map((item) => item.category),
+      ]),
+    ],
+    [artisanProducts],
+  );
 
   // Search, filter and sort products.
   const filteredProducts = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
 
-    const matches = products.filter((product) => {
+    const matches = allProducts.filter((product) => {
       const matchesCategory =
         category === "All" || product.category === category;
 
@@ -125,18 +105,24 @@ function Home() {
     return [...matches].sort((first, second) => {
       if (sortBy === "price-low") return first.price - second.price;
       if (sortBy === "price-high") return second.price - first.price;
-      if (sortBy === "rating") return second.rating - first.rating;
+      if (sortBy === "rating") {
+        return (second.rating || 0) - (first.rating || 0);
+      }
 
-      return first.id - second.id;
+      return (first.featuredOrder ?? first.id) -
+        (second.featuredOrder ?? second.id);
     });
-  }, [category, search, sortBy]);
+  }, [allProducts, category, search, sortBy]);
 
   // Add or remove products from favourites.
   const toggleFavorite = (productId) => {
-    setFavorites((current) =>
-      current.includes(productId)
-        ? current.filter((id) => id !== productId)
-        : [...current, productId]
+    const updatedFavorites = favorites.includes(productId)
+      ? favorites.filter((id) => id !== productId)
+      : [...favorites, productId];
+    setFavorites(updatedFavorites);
+    window.localStorage.setItem(
+      favoritesStorageKey,
+      JSON.stringify(updatedFavorites),
     );
   };
 
@@ -215,7 +201,7 @@ function Home() {
 
           {/* Category Filters */}
           <div className="-mx-5 mt-6 flex gap-3 overflow-x-auto px-5 pb-2 sm:mx-0 sm:flex-wrap sm:px-0">
-            {categories.map((item) => (
+            {categoryOptions.map((item) => (
               <button
                 key={item}
                 type="button"
@@ -231,6 +217,15 @@ function Home() {
               </button>
             ))}
           </div>
+
+          {artisanProductsError && (
+            <p
+              role="alert"
+              className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            >
+              Approved artisan products could not be loaded: {artisanProductsError}
+            </p>
+          )}
 
           {/* Results Count */}
           <div className="mt-3 flex items-center justify-between">
@@ -300,21 +295,23 @@ function Home() {
                         {product.name}
                       </h3>
 
-                      <div className="flex items-center gap-1 text-xs text-gray-600">
-                        <Star
-                          size={13}
-                          fill="currentColor"
-                          className="shrink-0 text-[#d58b42]"
-                        />
+                      {Number.isFinite(product.rating) && (
+                        <div className="flex items-center gap-1 text-xs text-gray-600">
+                          <Star
+                            size={13}
+                            fill="currentColor"
+                            className="shrink-0 text-[#d58b42]"
+                          />
 
-                        <strong className="text-[#183b2b]">
-                          {product.rating}
-                        </strong>
+                          <strong className="text-[#183b2b]">
+                            {product.rating}
+                          </strong>
 
-                        <span className="text-[10px] sm:text-xs">
-                          ({product.reviews})
-                        </span>
-                      </div>
+                          <span className="text-[10px] sm:text-xs">
+                            ({product.reviews})
+                          </span>
+                        </div>
+                      )}
 
                       <div className="mt-auto flex flex-col gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
                         <span className="text-sm font-extrabold text-[#1d563b] sm:text-xl">

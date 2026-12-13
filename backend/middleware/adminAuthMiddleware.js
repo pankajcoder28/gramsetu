@@ -16,7 +16,7 @@ const adminAuthMiddleware = (req, res, next) => {
         });
     }
 
-    if (req.user.emailVerified !== true) {
+    if (req.user.isEmailVerified !== true) {
         return res.status(403).json({
             success: false,
             message: "Please verify your admin email first",

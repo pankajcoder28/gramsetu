@@ -8,16 +8,20 @@ const {
 } = require("../validators/shgValidator");
 
 const PROFILE_FIELDS = [
+    "name",
     "groupName",
     "registrationNumber",
     "registrationDate",
     "formationDate",
+    "description",
     "totalMembers",
     "presidentName",
     "secretaryName",
     "contactPerson",
     "contactPhone",
     "contactEmail",
+    "phone",
+    "email",
     "address",
     "village",
     "gramPanchayat",
