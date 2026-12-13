@@ -164,9 +164,12 @@ const createAllocationsForBuyerRequest = async ({
             }
 
             if (
-                !["submitted", "matching", "allocation_pending"].includes(
-                    buyerRequest.status
-                )
+                ![
+                    "submitted",
+                    "matching",
+                    "allocation_pending",
+                    "failed",
+                ].includes(buyerRequest.status)
             ) {
                 throw new AppError(
                     "This buyer request cannot be allocated in its current status",

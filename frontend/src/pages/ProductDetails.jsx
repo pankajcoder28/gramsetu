@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
   Link,
   useLocation,
@@ -73,6 +73,15 @@ function ProductDetails() {
   const location = useLocation();
   const navigate = useNavigate();
   const user = getAuthenticatedUser();
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const previousScrollBehavior = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    window.scrollTo(0, 0);
+    root.style.scrollBehavior = previousScrollBehavior;
+  }, [productId]);
+
   const localProduct = localProducts.find(
     (item) => String(item.id) === productId,
   );
