@@ -203,6 +203,47 @@ const getBuyerRequests = async ({
     };
 };
 
+const getAllBuyerRequests = async ({
+    page = 1,
+    limit = 20,
+    status,
+}) => {
+    const safePage = Math.max(Number(page) || 1, 1);
+    const safeLimit = Math.min(
+        Math.max(Number(limit) || 20, 1),
+        100
+    );
+
+    const filter = {};
+
+    if (status) {
+        filter.status = status;
+    }
+
+    const [requests, total] = await Promise.all([
+        MFPBuyerRequest.find(filter)
+            .populate("buyer", "name phone email")
+            .populate("mfpProduct", "name code")
+            .populate("grade", "name code")
+            .sort({ createdAt: -1 })
+            .skip((safePage - 1) * safeLimit)
+            .limit(safeLimit)
+            .lean(),
+
+        MFPBuyerRequest.countDocuments(filter),
+    ]);
+
+    return {
+        requests,
+        pagination: {
+            page: safePage,
+            limit: safeLimit,
+            total,
+            totalPages: Math.ceil(total / safeLimit),
+        },
+    };
+};
+
 const getBuyerRequestById = async ({
     buyerRequestId,
     buyerId,
@@ -235,5 +276,6 @@ const getBuyerRequestById = async ({
 module.exports = {
     createBuyerRequest,
     getBuyerRequests,
+    getAllBuyerRequests,
     getBuyerRequestById,
 };

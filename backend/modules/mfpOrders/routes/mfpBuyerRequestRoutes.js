@@ -26,6 +26,13 @@ router.post(
     mfpBuyerRequestController.createMFPBuyerRequest
 );
 
+// Admin: view buyer-submitted bulk order requests.
+router.get(
+    "/admin",
+    authorize(ROLES.ADMIN),
+    mfpBuyerRequestController.getAllMFPBuyerRequests
+);
+
 // View all requests submitted by the buyer.
 router.get(
     "/my-requests",

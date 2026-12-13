@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import {
   AlertCircle,
+  Bell,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -43,6 +44,17 @@ const statusLabels = {
   missing: "Missing document",
   not_submitted: "Not submitted",
   pending: "Pending review",
+  submitted: "New request",
+  matching: "Matching",
+  allocation_pending: "Allocation pending",
+  partially_allocated: "Partially allocated",
+  awaiting_shg_acceptance: "Awaiting SHG acceptance",
+  partially_accepted: "Partially accepted",
+  fully_accepted: "Fully accepted",
+  replacement_pending: "Replacement pending",
+  fulfilled: "Fulfilled",
+  cancelled: "Cancelled",
+  failed: "Failed",
   approved: "Approved",
   rejected: "Rejected",
   resubmission_required: "Resubmission required",
@@ -55,6 +67,17 @@ const statusClasses = {
   missing: "bg-gray-100 text-gray-700",
   not_submitted: "bg-gray-100 text-gray-700",
   pending: "bg-amber-100 text-amber-800",
+  submitted: "bg-amber-100 text-amber-800",
+  matching: "bg-sky-100 text-sky-800",
+  allocation_pending: "bg-sky-100 text-sky-800",
+  partially_allocated: "bg-blue-100 text-blue-800",
+  awaiting_shg_acceptance: "bg-amber-100 text-amber-800",
+  partially_accepted: "bg-blue-100 text-blue-800",
+  fully_accepted: "bg-emerald-100 text-emerald-800",
+  replacement_pending: "bg-orange-100 text-orange-800",
+  fulfilled: "bg-emerald-100 text-emerald-800",
+  cancelled: "bg-gray-100 text-gray-700",
+  failed: "bg-red-100 text-red-800",
   approved: "bg-emerald-100 text-emerald-800",
   rejected: "bg-red-100 text-red-800",
   resubmission_required: "bg-orange-100 text-orange-800",
@@ -122,6 +145,11 @@ function AdminDashboard() {
   const user = getAuthenticatedUser();
   const [applications, setApplications] = useState([]);
   const [products, setProducts] = useState([]);
+  const [bulkOrders, setBulkOrders] = useState([]);
+  const [bulkOrdersTotal, setBulkOrdersTotal] = useState(0);
+  const [isBulkOrdersLoading, setIsBulkOrdersLoading] = useState(true);
+  const [bulkOrdersError, setBulkOrdersError] = useState("");
+  const knownBulkOrderIds = useRef(null);
   const [shgApplications, setShgApplications] = useState([]);
   const [shgStatusFilter, setShgStatusFilter] = useState("pending");
   const [shgPage, setShgPage] = useState(1);
@@ -220,9 +248,60 @@ function AdminDashboard() {
     }
   }, [page, statusFilter]);
 
+  const loadBulkOrders = useCallback(async ({ notify = false } = {}) => {
+    setIsBulkOrdersLoading(true);
+    try {
+      const result = await adminRequest(
+        "/mfp-orders/buyer-requests/admin?limit=50",
+      );
+      const requests = result.data?.requests || [];
+      const previousIds = knownBulkOrderIds.current;
+
+      if (notify && previousIds) {
+        requests
+          .filter((request) => !previousIds.has(request._id))
+          .forEach((request) =>
+            toast.success(
+              `New bulk order received: ${request.requestNumber}`,
+            ),
+          );
+      }
+
+      knownBulkOrderIds.current = new Set(
+        requests.map((request) => request._id),
+      );
+      setBulkOrders(requests);
+      setBulkOrdersTotal(result.data?.pagination?.total || 0);
+      setBulkOrdersError("");
+    } catch (error) {
+      setBulkOrdersError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load bulk orders.",
+      );
+    } finally {
+      setIsBulkOrdersLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  useEffect(() => {
+    if (user?.role !== "admin") return undefined;
+
+    const initialLoadId = window.setTimeout(() => loadBulkOrders(), 0);
+    const intervalId = window.setInterval(
+      () => loadBulkOrders({ notify: true }),
+      30000,
+    );
+
+    return () => {
+      window.clearTimeout(initialLoadId);
+      window.clearInterval(intervalId);
+    };
+  }, [loadBulkOrders, user?.role]);
 
   const loadProducts = useCallback(async () => {
     try {
@@ -509,6 +588,9 @@ function AdminDashboard() {
     selected?.certificates?.every(
       (certificate) => certificate.uploadStatus === "verified",
     ) ?? true;
+  const newBulkOrdersCount = bulkOrders.filter(
+    (order) => order.status === "submitted",
+  ).length;
 
   return (
     <div className="min-h-screen bg-[#f6f7f4] text-[#183b2b] lg:flex">
@@ -543,6 +625,19 @@ function AdminDashboard() {
           >
             <UserRound size={18} />
             Artisan applications
+          </a>
+          <a
+            href="#bulk-orders"
+            onClick={() => setIsMenuOpen(false)}
+            className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-green-100/80 transition hover:bg-white/10 hover:text-white"
+          >
+            <Bell size={18} />
+            Bulk Orders
+            {newBulkOrdersCount > 0 && (
+              <span className="ml-auto rounded-full bg-[#e3aa62] px-2 py-0.5 text-xs font-bold text-[#183b2b]">
+                {newBulkOrdersCount}
+              </span>
+            )}
           </a>
           <a
             href="#shgs"
@@ -663,6 +758,104 @@ function AdminDashboard() {
                 </article>
               );
             })}
+          </section>
+
+          <section
+            id="bulk-orders"
+            className="mt-8 rounded-2xl border border-[#e4e8df] bg-white shadow-sm"
+          >
+            <div className="flex flex-col gap-4 border-b border-[#edf0e9] p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-bold">
+                  <Bell size={19} className="text-[#c1843e]" />
+                  Bulk Orders
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  {bulkOrdersTotal} request{bulkOrdersTotal === 1 ? "" : "s"} ·{" "}
+                  {newBulkOrdersCount} new
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => loadBulkOrders({ notify: true })}
+                disabled={isBulkOrdersLoading}
+                className="inline-flex items-center gap-2 self-start rounded-lg border border-[#dfe5dc] px-3 py-2 text-sm font-semibold hover:bg-[#f7f8f5] disabled:opacity-50 sm:self-auto"
+              >
+                <RefreshCw
+                  size={15}
+                  className={isBulkOrdersLoading ? "animate-spin" : ""}
+                />
+                Refresh
+              </button>
+            </div>
+
+            {bulkOrdersError && (
+              <div className="m-5 flex items-start gap-3 rounded-xl bg-red-50 p-4 text-sm text-red-800">
+                <AlertCircle size={18} className="mt-0.5 shrink-0" />
+                <p>{bulkOrdersError}</p>
+              </div>
+            )}
+
+            {isBulkOrdersLoading && bulkOrders.length === 0 ? (
+              <div className="flex items-center justify-center gap-3 px-5 py-12 text-sm text-gray-500">
+                <RefreshCw size={18} className="animate-spin" />
+                Loading bulk orders…
+              </div>
+            ) : bulkOrders.length === 0 ? (
+              <div className="px-5 py-12 text-center">
+                <Bell size={32} className="mx-auto text-gray-400" />
+                <h3 className="mt-3 font-semibold">No bulk orders yet</h3>
+                <p className="mt-1 text-sm text-gray-500">
+                  New buyer requests will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-4 p-5 lg:grid-cols-2">
+                {bulkOrders.map((order) => (
+                  <article
+                    key={order._id}
+                    className={`rounded-xl border p-4 ${
+                      order.status === "submitted"
+                        ? "border-amber-200 bg-amber-50/40"
+                        : "border-[#e4e8df]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-bold">
+                          {order.mfpProduct?.name || order.mfpType || "MFP order"}
+                        </h3>
+                        <p className="mt-1 text-xs text-gray-500">
+                          Request {order.requestNumber} · {formatDate(order.createdAt)}
+                        </p>
+                      </div>
+                      <StatusBadge status={order.status} />
+                    </div>
+                    <div className="mt-4 grid gap-2 text-sm text-gray-600 sm:grid-cols-2">
+                      <p>
+                        Buyer: {order.buyer?.name || "Unknown buyer"}
+                        {order.buyer?.email ? ` · ${order.buyer.email}` : ""}
+                      </p>
+                      <p>
+                        Quantity: {Number(order.requestedQuantity).toLocaleString("en-IN")}{" "}
+                        {order.quantityUnit}
+                      </p>
+                      <p>Grade: {order.grade?.name || "—"}</p>
+                      <p>
+                        Delivery:{" "}
+                        {[
+                          order.deliveryLocation?.village,
+                          order.deliveryLocation?.district,
+                          order.deliveryLocation?.state,
+                        ]
+                          .filter(Boolean)
+                          .join(", ") || "—"}
+                      </p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
 
           <section

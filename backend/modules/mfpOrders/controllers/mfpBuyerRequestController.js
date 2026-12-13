@@ -2,6 +2,7 @@
 const {
     createBuyerRequest,
     getBuyerRequests,
+    getAllBuyerRequests,
     getBuyerRequestById,
 } = require("../services/buyerRequestService");
 
@@ -65,6 +66,19 @@ const getMyMFPBuyerRequests = catchAsync(async (req, res) => {
     });
 });
 
+const getAllMFPBuyerRequests = catchAsync(async (req, res) => {
+    const result = await getAllBuyerRequests({
+        page: req.query.page,
+        limit: req.query.limit,
+        status: req.query.status,
+    });
+
+    return res.status(200).json({
+        success: true,
+        data: result,
+    });
+});
+
 const getMyMFPBuyerRequestById = catchAsync(async (req, res) => {
     const request = await getBuyerRequestById({
         buyerRequestId: req.params.requestId,
@@ -80,5 +94,6 @@ const getMyMFPBuyerRequestById = catchAsync(async (req, res) => {
 module.exports = {
     createMFPBuyerRequest,
     getMyMFPBuyerRequests,
+    getAllMFPBuyerRequests,
     getMyMFPBuyerRequestById,
 };
