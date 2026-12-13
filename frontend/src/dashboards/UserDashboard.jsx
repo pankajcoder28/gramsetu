@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,11 +13,20 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { DashboardMenuButton, DashboardSidebar } from "./DashboardNavigation";
-import { getAuthenticatedUser, logoutUser, updateUserProfile } from "../auth/user/authService";
+import {
+  getAuthToken,
+  getAuthenticatedUser,
+  logoutUser,
+  updateUserProfile,
+} from "../auth/user/authService";
 import {
   fetchApprovedProducts,
   products as featuredProducts,
 } from "../data/products";
+
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api/v1"
+).replace(/\/+$/, "");
 
 const navigation = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -43,14 +52,54 @@ function readFavorites(userId) {
   }
 }
 
+async function fetchBuyerOrders() {
+  const token = getAuthToken();
+  if (!token) {
+    throw new Error("Your session has expired. Please sign in again.");
+  }
+
+  let response;
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/artisan-orders/my-orders?limit=50`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error("Unable to reach the GramSetu order service.", {
+        cause: error,
+      });
+    }
+
+    throw error;
+  }
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success || !result.data?.orders) {
+    throw new Error(result?.message || `Request failed (${response.status}).`);
+  }
+
+  return result.data;
+}
+
 function UserDashboard() {
   const [user, setUser] = useState(() => getAuthenticatedUser());
-  const [activeSection, setActiveSection] = useState("overview");
+  const location = useLocation();
+  const [activeSection, setActiveSection] = useState(() =>
+    location.state?.section === "orders" ? "orders" : "overview",
+  );
   const [favoriteIds, setFavoriteIds] = useState(() =>
     user?.id ? readFavorites(user.id) : [],
   );
   const [artisanProducts, setArtisanProducts] = useState([]);
   const [artisanProductsError, setArtisanProductsError] = useState("");
+  const [orders, setOrders] = useState([]);
+  const [orderTotal, setOrderTotal] = useState(0);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState("");
+  const [ordersRefresh, setOrdersRefresh] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const navigate = useNavigate();
@@ -78,6 +127,40 @@ function UserDashboard() {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!user || !["buyer", "user"].includes(user.role)) {
+      return undefined;
+    }
+
+    let isMounted = true;
+    fetchBuyerOrders()
+      .then((result) => {
+        if (isMounted) {
+          setOrders(Array.isArray(result.orders) ? result.orders : []);
+          setOrderTotal(result.pagination?.totalOrders || 0);
+          setOrdersError("");
+        }
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setOrdersError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load your orders.",
+          );
+        }
+      })
+      .finally(() => {
+        if (isMounted) {
+          setOrdersLoading(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [ordersRefresh, user]);
 
   if (!user) {
     return <Navigate to="/login" replace state={{ from: "/user" }} />;
@@ -261,7 +344,9 @@ function UserDashboard() {
                     <span className="text-sm font-medium text-gray-500">Orders</span>
                     <Package size={19} className="text-[#347548]" />
                   </div>
-                  <p className="mt-3 text-3xl font-extrabold">0</p>
+                  <p className="mt-3 text-3xl font-extrabold">
+                    {ordersLoading ? "…" : ordersError ? "—" : orderTotal}
+                  </p>
                   <button
                     type="button"
                     onClick={() => setActiveSection("orders")}
@@ -332,20 +417,60 @@ function UserDashboard() {
           )}
 
           {activeSection === "orders" && (
-            <section className="rounded-2xl border border-[#e4e8df] bg-white px-6 py-16 text-center shadow-sm">
-              <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#edf3e9] text-[#347548]">
-                <Package size={27} />
-              </span>
-              <h2 className="mt-5 text-xl font-bold">No orders yet</h2>
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-gray-500">
-                When you place an order, its items, status, and delivery updates will show up here.
-              </p>
-              <Link
-                to="/#products"
-                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#1d563b] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#16452f]"
-              >
-                Explore products <ArrowRight size={16} />
-              </Link>
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold">Your orders</h2>
+                  <p className="mt-1 text-sm text-gray-500">
+                    Order status and delivery details from your purchases.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={ordersLoading}
+                  onClick={() => {
+                    setOrdersLoading(true);
+                    setOrdersError("");
+                    setOrdersRefresh((value) => value + 1);
+                  }}
+                  className="rounded-xl border border-[#dfe5dc] bg-white px-4 py-2.5 text-sm font-semibold text-[#1d563b] disabled:opacity-50"
+                >
+                  Refresh orders
+                </button>
+              </div>
+              {ordersError && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+                >
+                  {ordersError}
+                </p>
+              )}
+              {ordersLoading ? (
+                <div className="rounded-2xl border border-[#e4e8df] bg-white px-6 py-16 text-center text-sm text-gray-500">
+                  Loading your orders…
+                </div>
+              ) : orders.length ? (
+                orders.map((order) => (
+                  <OrderCard key={order._id} order={order} />
+                ))
+              ) : ordersError ? null : (
+                <div className="rounded-2xl border border-[#e4e8df] bg-white px-6 py-16 text-center shadow-sm">
+                  <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#edf3e9] text-[#347548]">
+                    <Package size={27} />
+                  </span>
+                  <h2 className="mt-5 text-xl font-bold">No orders yet</h2>
+                  <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-gray-500">
+                    When you place an order, its items, status, and delivery updates will show up here.
+                  </p>
+                  <Link
+                    to="/#products"
+                    className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#1d563b] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#16452f]"
+                  >
+                    Explore products <ArrowRight size={16} />
+                  </Link>
+                </div>
+              )}
             </section>
           )}
 
@@ -456,6 +581,80 @@ function ProductGrid({ products: savedProducts, onRemove }) {
         </article>
       ))}
     </div>
+  );
+}
+
+function OrderCard({ order }) {
+  const statusLabel = (order.orderStatus || "pending_acceptance")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+  const orderDate = order.createdAt
+    ? new Date(order.createdAt).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "—";
+
+  return (
+    <article className="overflow-hidden rounded-2xl border border-[#e4e8df] bg-white shadow-sm">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf0eb] px-5 py-4">
+        <div>
+          <p className="font-bold text-[#183b2b]">{order.orderNumber}</p>
+          <p className="mt-1 text-xs text-gray-500">Placed {orderDate}</p>
+        </div>
+        <span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold capitalize text-amber-800">
+          {statusLabel}
+        </span>
+      </header>
+      <div className="grid gap-5 p-5 md:grid-cols-[1fr_auto]">
+        <div className="space-y-4">
+          {order.items?.map((item, index) => (
+            <div
+              key={`${order._id}-${item.product}-${index}`}
+              className="flex items-center gap-3"
+            >
+              {item.productImage ? (
+                <img
+                  src={item.productImage}
+                  alt=""
+                  className="h-16 w-16 rounded-xl bg-[#f2eee5] object-cover"
+                />
+              ) : (
+                <span className="flex h-16 w-16 items-center justify-center rounded-xl bg-[#edf3e9] text-[#347548]">
+                  <Package size={22} />
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="font-semibold">{item.productName}</p>
+                <p className="mt-1 text-sm text-gray-500">
+                  {item.quantity} × ₹{Number(item.unitPrice).toLocaleString("en-IN")}
+                </p>
+              </div>
+            </div>
+          ))}
+          <p className="text-sm text-gray-500">
+            Artisan: {order.artisan?.user?.name || "GramSetu artisan"}
+          </p>
+        </div>
+        <div className="md:min-w-48 md:border-l md:border-[#edf0eb] md:pl-5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Total
+          </p>
+          <p className="mt-1 text-xl font-extrabold text-[#1d563b]">
+            ₹{Number(order.totalAmount).toLocaleString("en-IN")}
+          </p>
+          <p className="mt-3 text-xs text-gray-500">
+            {order.payment?.paymentMethod === "cod"
+              ? "Cash on delivery"
+              : order.paymentStatus}
+          </p>
+          <p className="mt-1 text-xs text-gray-500">
+            {order.deliveryAddress?.city}, {order.deliveryAddress?.state}
+          </p>
+        </div>
+      </div>
+    </article>
   );
 }
 

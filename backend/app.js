@@ -24,11 +24,17 @@ const artisanRoutes = require("./modules/artisans/routes/artisanRoutes");
 const artisanProductRoutes = require(
     "./modules/artisans/routes/artisanProductRoutes"
 );
+const publicProductRoutes = require(
+    "./modules/artisans/routes/publicProductRoutes"
+);
 
 const shgRoutes = require("./modules/shgs/routes/shgRoutes");
 const warehouseRoutes = require("./modules/warehouses/routes/warehouseRoutes");
 
 const inventoryRoutes = require("./modules/inventory/routes/inventoryRoutes");
+const artisanOrderRoutes = require(
+    "./modules/artisanOrders/routes/artisanOrderRoutes"
+);
 
 // MFP Buyer Request
 const mfpBuyerRequestRoutes = require(
@@ -108,7 +114,9 @@ app.use("/api/v1/auth", authRoutes);
 
 app.use("/api/v1/artisans", artisanRoutes);
 
+app.use("/api/v1/products", publicProductRoutes);
 app.use("/api/artisan/products", artisanProductRoutes);
+app.use("/api/v1/artisan-orders", artisanOrderRoutes);
 
 // ==========================================
 // SHG ROUTES

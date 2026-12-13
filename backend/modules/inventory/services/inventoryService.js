@@ -2,6 +2,8 @@
 const mongoose = require("mongoose");
 
 const InventoryBatch = require("../models/inventoryBatchModel");
+const MFPProduct = require("../../mfp/models/mfpProductModel");
+const MFPGrade = require("../../mfp/models/mfpGradeModel");
 const SHG = require("../../shgs/models/shgModel");
 
 const { createStockMovement } = require("./stockMovementService");
@@ -170,6 +172,8 @@ const getInventory = async (userId, filters = {}) => {
 
     const [batches, total] = await Promise.all([
         InventoryBatch.find(query)
+            .populate("mfpProduct", "name code")
+            .populate("grade", "name code")
             .sort({ updatedAt: -1 })
             .skip(skip)
             .limit(pageLimit),
@@ -187,6 +191,34 @@ const getInventory = async (userId, filters = {}) => {
     };
 };
 
+const getMFPProducts = async () => {
+    return MFPProduct.find({ isActive: true })
+        .select("name code description standardUnit")
+        .sort({ name: 1 });
+};
+
+const getMFPGrades = async (productId) => {
+    if (!mongoose.isValidObjectId(productId)) {
+        throw new AppError("Invalid MFP product ID.", 400);
+    }
+
+    const productExists = await MFPProduct.exists({
+        _id: productId,
+        isActive: true
+    });
+
+    if (!productExists) {
+        throw new AppError("MFP product not found.", 404);
+    }
+
+    return MFPGrade.find({
+        mfpProduct: productId,
+        isActive: true
+    })
+        .select("name code description qualityParameters")
+        .sort({ name: 1 });
+};
+
 const getInventoryBatch = async (userId, batchId) => {
     if (!mongoose.isValidObjectId(batchId)) {
         throw new AppError("Invalid inventory batch ID.", 400);
@@ -197,7 +229,9 @@ const getInventoryBatch = async (userId, batchId) => {
     const batch = await InventoryBatch.findOne({
         _id: batchId,
         shg: shg._id
-    });
+    })
+        .populate("mfpProduct", "name code")
+        .populate("grade", "name code");
 
     if (!batch) {
         throw new AppError("Inventory batch not found.", 404);
@@ -405,6 +439,8 @@ const adjustStock = async (userId, batchId, newQuantity, remarks) => {
 module.exports = {
     addStock,
     getInventory,
+    getMFPProducts,
+    getMFPGrades,
     getInventoryBatch,
     consumeStock,
     adjustStock,

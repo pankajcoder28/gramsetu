@@ -2,14 +2,25 @@
 const mongoose = require("mongoose");
 
 const validateCreateArtisanOrder = (req, res, next) => {
-    const { items, deliveryAddress, paymentTransactionId } = req.body;
+    const body =
+        req.body && typeof req.body === "object" && !Array.isArray(req.body)
+            ? req.body
+            : {};
+    const { items, deliveryAddress, paymentMethod = "cod" } = body;
 
     const errors = [];
 
     if (!Array.isArray(items) || items.length === 0) {
         errors.push("At least one product is required");
+    } else if (items.length > 50) {
+        errors.push("No more than 50 products can be ordered at once");
     } else {
         items.forEach((item, index) => {
+            if (!item || typeof item !== "object" || Array.isArray(item)) {
+                errors.push(`Product at item ${index + 1} is invalid`);
+                return;
+            }
+
             if (
                 !item.productId ||
                 !mongoose.isValidObjectId(item.productId)
@@ -30,11 +41,8 @@ const validateCreateArtisanOrder = (req, res, next) => {
         });
     }
 
-    if (
-        !paymentTransactionId ||
-        !mongoose.isValidObjectId(paymentTransactionId)
-    ) {
-        errors.push("Valid payment transaction ID is required");
+    if (paymentMethod !== "cod") {
+        errors.push("Cash on delivery is the only available payment method");
     }
 
     if (

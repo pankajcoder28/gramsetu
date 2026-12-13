@@ -7,7 +7,7 @@ const createOrder = catchAsync(async (req, res) => {
         buyerId: req.user._id,
         items: req.body.items,
         deliveryAddress: req.body.deliveryAddress,
-        paymentTransactionId: req.body.paymentTransactionId,
+        paymentMethod: req.body.paymentMethod,
     });
 
     return res.status(201).json({

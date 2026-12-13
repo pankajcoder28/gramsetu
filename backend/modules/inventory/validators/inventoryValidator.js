@@ -133,6 +133,12 @@ const validateBatchId = [
         .withMessage("Invalid inventory batch ID.")
 ];
 
+const validateMFPProductId = [
+    param("productId")
+        .isMongoId()
+        .withMessage("Invalid MFP product ID.")
+];
+
 const validateInventoryQuery = [
     query("category")
         .optional()
@@ -176,7 +182,9 @@ const validateMovementQuery = [
             "adjustment",
             "transfer_in",
             "transfer_out",
-            "return"
+            "return",
+            "reservation",
+            "reservation_release"
         ])
         .withMessage("Invalid movement type."),
 
@@ -213,6 +221,7 @@ module.exports = {
     validateConsumeStock,
     validateAdjustStock,
     validateBatchId,
+    validateMFPProductId,
     validateInventoryQuery,
     validateMovementQuery
 };

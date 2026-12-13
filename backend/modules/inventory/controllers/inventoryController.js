@@ -1,6 +1,5 @@
 
 const catchAsync = require("../../../shared/utils/catchAsync");
-const AppError = require("../../../shared/utils/AppError");
 
 const inventoryService = require("../services/inventoryService");
 const stockMovementService = require("../services/stockMovementService");
@@ -30,6 +29,26 @@ const getInventory = catchAsync(async (req, res) => {
         success: true,
         data: result.batches,
         pagination: result.pagination
+    });
+});
+
+const getMFPProducts = catchAsync(async (req, res) => {
+    const products = await inventoryService.getMFPProducts();
+
+    res.status(200).json({
+        success: true,
+        data: products
+    });
+});
+
+const getMFPGrades = catchAsync(async (req, res) => {
+    const grades = await inventoryService.getMFPGrades(
+        req.params.productId
+    );
+
+    res.status(200).json({
+        success: true,
+        data: grades
     });
 });
 
@@ -86,7 +105,7 @@ const adjustStock = catchAsync(async (req, res) => {
 const getMovementHistory = catchAsync(async (req, res) => {
     const shg = await inventoryService.getSHGForUser(req.user._id);
 
-    const result = await stockMovementService.getSHGMovementHistory(
+    const result = await stockMovementService.getStockMovements(
         shg._id,
         req.query
     );
@@ -105,20 +124,23 @@ const getBatchMovementHistory = catchAsync(async (req, res) => {
         req.params.batchId
     );
 
-    const movements = await stockMovementService.getBatchMovementHistory(
+    const result = await stockMovementService.getStockMovements(
         batch.shg,
-        batch._id
+        { inventoryBatch: batch._id, page: 1, limit: 100 }
     );
 
     res.status(200).json({
         success: true,
-        data: movements
+        data: result.movements,
+        pagination: result.pagination
     });
 });
 
 module.exports = {
     addStock,
     getInventory,
+    getMFPProducts,
+    getMFPGrades,
     getInventoryBatch,
     consumeStock,
     adjustStock,

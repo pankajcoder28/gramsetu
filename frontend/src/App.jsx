@@ -16,6 +16,7 @@ import ProductDetails from "./pages/ProductDetails";
 import Producers from "./pages/Producers";
 import AdminDashboard from "./dashboards/AdminDashboard";
 import ArticianDashboard from "./dashboards/ArticianDashboard";
+import InventoryDashboard from "./dashboards/InventoryDashboard";
 import ShgDashboard from "./dashboards/ShgDashboard";
 import UserDashboard from "./dashboards/UserDashboard";
 
@@ -48,6 +49,7 @@ function App() {
 
         <Route path="/admin" element={<AdminDashboard />} />
         <Route path="/artisan" element={<ArticianDashboard />} />
+        <Route path="/inventory" element={<InventoryDashboard />} />
         <Route path="/shg" element={<ShgDashboard />} />
         <Route path="/user" element={<UserDashboard />} />
 

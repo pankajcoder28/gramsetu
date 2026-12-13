@@ -1,6 +1,9 @@
 
 const Warehouse = require("../models/warehouseModel");
 const AppError = require("../../../shared/utils/AppError");
+const locationService = require("../../../shared/services/locationService");
+
+const NEARBY_WAREHOUSE_RADIUS_METERS = 20_000;
 
 const PROFILE_FIELDS = [
     "ownerName",
@@ -54,6 +57,60 @@ const validateCapacity = (data, existingWarehouse = null) => {
 };
 
 class WarehouseRegistrationService {
+    async getNearbyWarehouses(longitudeValue, latitudeValue) {
+        if (
+            typeof longitudeValue !== "string" ||
+            !longitudeValue.trim() ||
+            typeof latitudeValue !== "string" ||
+            !latitudeValue.trim()
+        ) {
+            throw new AppError("Valid longitude and latitude are required.", 400);
+        }
+
+        const longitude = Number(longitudeValue);
+        const latitude = Number(latitudeValue);
+        if (!locationService.validateCoordinates(longitude, latitude)) {
+            throw new AppError("Invalid search coordinates.", 400);
+        }
+
+        const warehouses = await Warehouse.find({
+            verificationStatus: "approved",
+            location: {
+                $near: {
+                    $geometry: {
+                        type: "Point",
+                        coordinates: [longitude, latitude],
+                    },
+                    $maxDistance: NEARBY_WAREHOUSE_RADIUS_METERS,
+                },
+            },
+        })
+            .select(
+                "warehouseName warehouseType address village block district state pincode formattedAddress location totalCapacity availableCapacity capacityUnit",
+            )
+            .limit(100)
+            .lean();
+
+        return warehouses.map((warehouse) => {
+            const [warehouseLongitude, warehouseLatitude] =
+                warehouse.location.coordinates;
+
+            return {
+                ...warehouse,
+                distanceKm: Number(
+                    locationService
+                        .calculateDistanceKm(
+                            latitude,
+                            longitude,
+                            warehouseLatitude,
+                            warehouseLongitude,
+                        )
+                        .toFixed(1),
+                ),
+            };
+        });
+    }
+
     async createProfile(userId, data, userName) {
         const existingWarehouse = await Warehouse.findOne({ user: userId });
 

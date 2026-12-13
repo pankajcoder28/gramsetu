@@ -14,6 +14,7 @@ const {
     validateConsumeStock,
     validateAdjustStock,
     validateBatchId,
+    validateMFPProductId,
     validateInventoryQuery,
     validateMovementQuery
 } = require("../validators/inventoryValidator");
@@ -25,6 +26,15 @@ router.use(protect);
 router.use(authorize(ROLES.SHG));
 
 // Inventory batches
+router.get("/mfp-products", inventoryController.getMFPProducts);
+
+router.get(
+    "/mfp-products/:productId/grades",
+    validateMFPProductId,
+    validate,
+    inventoryController.getMFPGrades
+);
+
 router.post(
     "/",
     validateAddStock,

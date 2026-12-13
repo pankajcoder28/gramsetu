@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
 import {
   ArrowLeft,
   Check,
@@ -9,7 +14,13 @@ import {
   PackageCheck,
   ShieldCheck,
   Star,
+  X,
 } from "lucide-react";
+import toast from "react-hot-toast";
+import {
+  getAuthToken,
+  getAuthenticatedUser,
+} from "../auth/user/authService";
 import {
   fetchApprovedProduct,
   products as featuredProducts,
@@ -17,10 +28,17 @@ import {
 import mfpProducts from "../data/mfpProducts";
 
 const localProducts = [...featuredProducts, ...mfpProducts];
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api/v1"
+).replace(/\/+$/, "");
+const checkoutInputClass =
+  "w-full rounded-xl border border-[#dfe5dc] bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#347548] focus:ring-2 focus:ring-[#347548]/15";
 
 function ProductDetails() {
   const { productId } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
+  const user = getAuthenticatedUser();
   const localProduct = localProducts.find(
     (item) => String(item.id) === productId,
   );
@@ -35,6 +53,10 @@ function ProductDetails() {
   const [isLoading, setIsLoading] = useState(!fallbackProduct);
   const [error, setError] = useState("");
   const [selectedImage, setSelectedImage] = useState(0);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [isOrdering, setIsOrdering] = useState(false);
+  const [quantity, setQuantity] = useState(1);
+  const [checkoutError, setCheckoutError] = useState("");
 
   useEffect(() => {
     if (localProduct) return undefined;
@@ -98,6 +120,92 @@ function ProductDetails() {
   ]
     .filter(Boolean)
     .join(", ");
+  const availableQuantity = Number(visibleProduct?.availableQuantity);
+  const hasOrderableProductId = /^[a-f\d]{24}$/i.test(
+    String(visibleProduct?.id || ""),
+  );
+  const hasValidInventory = Number.isInteger(availableQuantity);
+  const canPurchase =
+    hasOrderableProductId && hasValidInventory && availableQuantity > 0;
+  const orderUnavailableReason = !hasOrderableProductId
+    ? "This showcase item has no orderable inventory record. Only approved artisan products can be purchased."
+    : !hasValidInventory
+      ? "Stock information is unavailable for this product."
+      : "This product is currently out of stock.";
+
+  const openCheckout = () => {
+    if (!user) {
+      navigate("/login", { state: { from: location.pathname } });
+      return;
+    }
+
+    if (!["buyer", "user"].includes(user.role)) {
+      toast.error("Sign in with a buyer account to place an order.");
+      return;
+    }
+
+    setCheckoutError("");
+    setIsCheckoutOpen(true);
+  };
+
+  const submitOrder = async (event) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const token = getAuthToken();
+    if (!token) {
+      setCheckoutError("Your session has expired. Please sign in again.");
+      return;
+    }
+
+    setIsOrdering(true);
+    setCheckoutError("");
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/artisan-orders`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              productId: visibleProduct.id,
+              quantity: Number(quantity),
+            },
+          ],
+          paymentMethod: "cod",
+          deliveryAddress: {
+            recipientName: formData.get("recipientName"),
+            phone: formData.get("phone"),
+            addressLine1: formData.get("addressLine1"),
+            addressLine2: formData.get("addressLine2") || null,
+            village: formData.get("village") || null,
+            city: formData.get("city"),
+            district: formData.get("district") || null,
+            state: formData.get("state"),
+            pincode: formData.get("pincode"),
+          },
+        }),
+      });
+
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success || !result.data?.orders?.length) {
+        throw new Error(result?.message || `Order failed (${response.status}).`);
+      }
+
+      toast.success("Order placed. Pay cash when it is delivered.");
+      navigate("/user", { state: { section: "orders" } });
+    } catch (requestError) {
+      setCheckoutError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to place this order.",
+      );
+    } finally {
+      setIsOrdering(false);
+    }
+  };
 
   if (isLoading && !visibleProduct) {
     return (
@@ -266,13 +374,135 @@ function ProductDetails() {
             )}
 
             <div className="mt-7 flex flex-wrap gap-3">
-              <Link
-                to="/#products"
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1d563b] px-6 py-3.5 text-sm font-bold text-white transition hover:bg-[#16452f]"
+              <button
+                type="button"
+                onClick={openCheckout}
+                disabled={!canPurchase}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1d563b] px-6 py-3.5 text-sm font-bold text-white transition hover:bg-[#16452f] disabled:cursor-not-allowed disabled:bg-gray-300"
               >
-                Buy now
-              </Link>
+                {canPurchase ? "Buy now · Cash on delivery" : "Not available to order"}
+              </button>
             </div>
+            {!canPurchase && (
+              <p className="mt-2 text-xs text-gray-500">
+                {orderUnavailableReason}
+              </p>
+            )}
+
+            {isCheckoutOpen && (
+              <section
+                id="product-checkout"
+                className="mt-6 rounded-2xl border border-[#dfe5dc] bg-white p-5 shadow-sm sm:p-6"
+              >
+                <div className="mb-5 flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-extrabold">Delivery details</h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                      Place your order with cash on delivery.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close checkout"
+                    onClick={() => setIsCheckoutOpen(false)}
+                    className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                <div className="mb-4 flex items-center justify-between rounded-xl bg-[#f4f6f1] p-3 text-sm">
+                  <label htmlFor="order-quantity" className="font-semibold">
+                    Quantity
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      id="order-quantity"
+                      type="number"
+                      min="1"
+                      max={availableQuantity}
+                      step="1"
+                      value={quantity}
+                      onChange={(event) =>
+                        setQuantity(Math.max(1, Number(event.target.value) || 1))
+                      }
+                      className="w-20 rounded-lg border border-[#dfe5dc] bg-white px-2 py-1.5 text-center"
+                    />
+                    <span className="font-extrabold text-[#1d563b]">
+                      ₹{(Number(visibleProduct.price) * quantity).toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                </div>
+
+                <form onSubmit={submitOrder} className="space-y-3">
+                  <CheckoutField
+                    label="Recipient name"
+                    name="recipientName"
+                    required
+                    defaultValue={user?.name || ""}
+                  />
+                  <CheckoutField
+                    label="Phone number"
+                    name="phone"
+                    type="tel"
+                    required
+                    defaultValue={user?.phone || ""}
+                  />
+                  <CheckoutField
+                    label="Address line 1"
+                    name="addressLine1"
+                    required
+                    autoComplete="address-line1"
+                  />
+                  <CheckoutField
+                    label="Address line 2"
+                    name="addressLine2"
+                    autoComplete="address-line2"
+                  />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <CheckoutField label="Village (optional)" name="village" />
+                    <CheckoutField
+                      label="City"
+                      name="city"
+                      required
+                      autoComplete="address-level2"
+                    />
+                    <CheckoutField label="District (optional)" name="district" />
+                    <CheckoutField
+                      label="State"
+                      name="state"
+                      required
+                      autoComplete="address-level1"
+                    />
+                    <CheckoutField
+                      label="PIN code"
+                      name="pincode"
+                      required
+                      autoComplete="postal-code"
+                    />
+                  </div>
+                  {checkoutError && (
+                    <p
+                      role="alert"
+                      className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
+                    >
+                      {checkoutError}
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={isOrdering || quantity > availableQuantity}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#1d563b] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#16452f] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {isOrdering
+                      ? "Placing order…"
+                      : `Place order · ₹${(
+                          Number(visibleProduct.price) * quantity
+                        ).toLocaleString("en-IN")}`}
+                  </button>
+                </form>
+              </section>
+            )}
 
             <div className="mt-8 grid gap-3 border-t border-[#e7e7dd] pt-6 sm:grid-cols-2">
               {visibleProduct.makingDurationDays && (
@@ -320,6 +550,32 @@ function Detail({ label, value }) {
       </p>
       <p className="mt-1 text-sm font-semibold text-[#183b2b]">{value}</p>
     </div>
+  );
+}
+
+function CheckoutField({
+  label,
+  name,
+  type = "text",
+  required = false,
+  defaultValue = "",
+  autoComplete,
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-sm font-semibold text-[#183b2b]">
+        {label}
+        {required && <span className="ml-1 text-red-600">*</span>}
+      </span>
+      <input
+        name={name}
+        type={type}
+        required={required}
+        defaultValue={defaultValue}
+        autoComplete={autoComplete}
+        className={checkoutInputClass}
+      />
+    </label>
   );
 }
 

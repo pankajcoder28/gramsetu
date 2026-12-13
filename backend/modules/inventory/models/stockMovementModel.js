@@ -32,7 +32,9 @@ const stockMovementSchema = new mongoose.Schema(
                 "adjustment",
                 "transfer_in",
                 "transfer_out",
-                "return"
+                "return",
+                "reservation",
+                "reservation_release"
             ],
             required: true,
             index: true
@@ -81,6 +83,7 @@ const stockMovementSchema = new mongoose.Schema(
                 "shg",
                 "warehouse",
                 "production",
+                "order",
                 "buyer",
                 "supplier",
                 "other"
@@ -96,6 +99,7 @@ const stockMovementSchema = new mongoose.Schema(
                 "order",
                 "warehouse_transfer",
                 "manual_adjustment",
+                "allocation",
                 "return",
                 "other"
             ],

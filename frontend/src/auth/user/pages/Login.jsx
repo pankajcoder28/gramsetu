@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
 import toast from "react-hot-toast";
 import { loginUser } from "../authService";
@@ -7,6 +7,7 @@ import { loginUser } from "../authService";
 function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const location = useLocation();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -22,16 +23,24 @@ function Login() {
         },
       );
       toast.success(`Welcome back, ${user.name}!`);
+      const returnPath = location.state?.from;
+      const canReturnToRequestedPath =
+        ["buyer", "user"].includes(user.role) &&
+        typeof returnPath === "string" &&
+        returnPath.startsWith("/") &&
+        !returnPath.startsWith("//");
       navigate(
-        user.role === "admin"
-          ? "/admin"
-          : user.role === "artisan"
-            ? "/artisan"
-            : user.role === "shg"
-            ? "/shg"
-            : ["buyer", "user"].includes(user.role)
-              ? "/user"
-            : "/",
+        canReturnToRequestedPath
+          ? returnPath
+          : user.role === "admin"
+            ? "/admin"
+            : user.role === "artisan"
+              ? "/artisan"
+              : user.role === "shg"
+                ? "/shg"
+                : ["buyer", "user"].includes(user.role)
+                  ? "/user"
+                  : "/",
         { replace: true },
       );
     } catch (error) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import {
   ArrowUpRight,
+  Boxes,
   Building2,
   CheckCircle2,
   Clock3,
@@ -331,6 +332,16 @@ function ShgDashboard() {
               {label}
             </button>
           ))}
+          {verificationStatus === "approved" && (
+            <Link
+              to="/inventory"
+              onClick={() => setIsMenuOpen(false)}
+              className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-green-100/80 transition hover:bg-white/10 hover:text-white"
+            >
+              <Boxes size={18} />
+              Inventory
+            </Link>
+          )}
         </nav>
 
         <div className="mt-auto border-t border-white/15 pt-5">
@@ -380,6 +391,15 @@ function ShgDashboard() {
                 <RefreshCw size={16} />
                 Refresh
               </button>
+              {verificationStatus === "approved" && (
+                <Link
+                  to="/inventory"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#dfe5dc] bg-white px-4 py-2.5 text-sm font-semibold text-[#1d563b] transition hover:bg-[#f4f6f1]"
+                >
+                  <Building2 size={16} />
+                  Inventory
+                </Link>
+              )}
               <Link
                 to="/"
                 className="inline-flex items-center gap-2 rounded-xl bg-[#1d563b] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#16452f]"

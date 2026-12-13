@@ -14,10 +14,16 @@ const {
 
 const router = express.Router();
 
-// All warehouse routes require authentication.
-router.use(protect);
+// SHG members can search approved warehouses around a place.
+router.get(
+    "/nearby",
+    protect,
+    authorize(ROLES.SHG),
+    warehouseController.getNearbyWarehouses
+);
 
-// Only warehouse owners can access these routes.
+// Warehouse profile management is restricted to warehouse owners.
+router.use(protect);
 router.use(authorize(ROLES.WAREHOUSE_OWNER));
 
 // Create warehouse profile.

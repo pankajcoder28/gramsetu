@@ -21,10 +21,10 @@ router.use(protect);
 // BUYER ROUTES
 // ==========================================
 
-// Create artisan orders after successful payment.
+// Create cash-on-delivery orders for buyer accounts.
 router.post(
     "/",
-    authorize(ROLES.BUYER),
+    authorize(ROLES.BUYER, ROLES.USER),
     validateCreateArtisanOrder,
     artisanOrderController.createOrder
 );
@@ -32,14 +32,14 @@ router.post(
 // Get logged-in buyer's order history.
 router.get(
     "/my-orders",
-    authorize(ROLES.BUYER),
+    authorize(ROLES.BUYER, ROLES.USER),
     artisanOrderController.getMyOrders
 );
 
 // Get individual order details.
 router.get(
     "/my-orders/:orderId",
-    authorize(ROLES.BUYER),
+    authorize(ROLES.BUYER, ROLES.USER),
     artisanOrderController.getMyOrderById
 );
 
