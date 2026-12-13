@@ -20,6 +20,12 @@ router.get(
     mfpOrderController.getMyMFPOrders
 );
 
+router.get(
+    "/my-orders/by-request/:buyerRequestId",
+    authorize(ROLES.BUYER),
+    mfpOrderController.getMyMFPOrderByRequestId
+);
+
 // Buyer: view a specific MFP order.
 router.get(
     "/my-orders/:orderId",

@@ -85,19 +85,6 @@ const mfpBuyerRequestSchema = new mongoose.Schema(
                 required: true,
                 trim: true,
             },
-
-            coordinates: {
-                type: {
-                    type: String,
-                    enum: ["Point"],
-                    default: "Point",
-                },
-
-                coordinates: {
-                    type: [Number],
-                    default: undefined,
-                },
-            },
         },
 
         status: {
@@ -179,10 +166,6 @@ mfpBuyerRequestSchema.index({
     mfpProduct: 1,
     grade: 1,
     createdAt: -1,
-});
-
-mfpBuyerRequestSchema.index({
-    "deliveryLocation.coordinates": "2dsphere",
 });
 
 module.exports = mongoose.model(

@@ -20,7 +20,7 @@ import InventoryDashboard from "./dashboards/InventoryDashboard";
 import ShgDashboard from "./dashboards/ShgDashboard";
 import UserDashboard from "./dashboards/UserDashboard";
 
-import Login from "./auth/user/pages/login";
+import Login from "./auth/user/pages/Login";
 import AdminLogin from "./auth/admin/pages/Login";
 import Register from "./auth/user/pages/Register";
 import UserRegister from "./auth/user/pages/UserRegister";

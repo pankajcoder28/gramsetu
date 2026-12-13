@@ -38,6 +38,7 @@ const getBuyerMFPOrders = async ({
         MFPOrder.find(filter)
             .populate("mfpProduct", "name code")
             .populate("grade", "name code")
+            .populate("buyerRequest", "requestNumber status")
             .sort({ createdAt: -1 })
             .skip((safePage - 1) * safeLimit)
             .limit(safeLimit)
@@ -74,6 +75,7 @@ const getBuyerMFPOrderById = async ({
     })
         .populate("mfpProduct", "name code description")
         .populate("grade", "name code description")
+        .populate("buyerRequest", "requestNumber status")
         .populate("buyer", "name phone")
         .lean();
 
@@ -129,6 +131,7 @@ const getMFPOrderByRequestId = async ({
     })
         .populate("mfpProduct", "name code")
         .populate("grade", "name code")
+        .populate("buyerRequest", "requestNumber status")
         .lean();
 
     if (!order) {

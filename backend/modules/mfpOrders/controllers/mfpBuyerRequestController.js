@@ -1,5 +1,7 @@
 
 const {
+    getMFPOrderProducts,
+    getMFPOrderProductGrades,
     createBuyerRequest,
     getBuyerRequests,
     getAllBuyerRequests,
@@ -52,6 +54,24 @@ const createMFPBuyerRequest = catchAsync(async (req, res) => {
     });
 });
 
+const getMFPOrderCatalog = catchAsync(async (req, res) => {
+    const products = await getMFPOrderProducts();
+
+    return res.status(200).json({
+        success: true,
+        data: products,
+    });
+});
+
+const getMFPOrderGrades = catchAsync(async (req, res) => {
+    const grades = await getMFPOrderProductGrades(req.params.productId);
+
+    return res.status(200).json({
+        success: true,
+        data: grades,
+    });
+});
+
 const getMyMFPBuyerRequests = catchAsync(async (req, res) => {
     const result = await getBuyerRequests({
         buyerId: req.user._id,
@@ -93,6 +113,8 @@ const getMyMFPBuyerRequestById = catchAsync(async (req, res) => {
 
 module.exports = {
     createMFPBuyerRequest,
+    getMFPOrderCatalog,
+    getMFPOrderGrades,
     getMyMFPBuyerRequests,
     getAllMFPBuyerRequests,
     getMyMFPBuyerRequestById,

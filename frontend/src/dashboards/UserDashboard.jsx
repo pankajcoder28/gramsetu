@@ -84,6 +84,35 @@ async function fetchBuyerOrders() {
   return result.data;
 }
 
+async function fetchMFPBuyerActivity(path, expectedKey) {
+  const token = getAuthToken();
+  if (!token) {
+    throw new Error("Your session has expired. Please sign in again.");
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error("Unable to reach the MFP order service.", {
+        cause: error,
+      });
+    }
+
+    throw error;
+  }
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success || !result.data?.[expectedKey]) {
+    throw new Error(result?.message || `Request failed (${response.status}).`);
+  }
+
+  return result.data;
+}
+
 function UserDashboard() {
   const [user, setUser] = useState(() => getAuthenticatedUser());
   const location = useLocation();
@@ -100,6 +129,13 @@ function UserDashboard() {
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [ordersError, setOrdersError] = useState("");
   const [ordersRefresh, setOrdersRefresh] = useState(0);
+  const [mfpRequests, setMfpRequests] = useState([]);
+  const [mfpRequestTotal, setMfpRequestTotal] = useState(0);
+  const [mfpOrders, setMfpOrders] = useState([]);
+  const [mfpActivityLoading, setMfpActivityLoading] = useState(
+    () => user?.role === "buyer",
+  );
+  const [mfpActivityError, setMfpActivityError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const navigate = useNavigate();
@@ -155,6 +191,44 @@ function UserDashboard() {
         if (isMounted) {
           setOrdersLoading(false);
         }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [ordersRefresh, user]);
+
+  useEffect(() => {
+    if (!user || user.role !== "buyer") {
+      return undefined;
+    }
+
+    let isMounted = true;
+    Promise.all([
+      fetchMFPBuyerActivity(
+        "/mfp-orders/buyer-requests/my-requests?limit=50",
+        "requests",
+      ),
+      fetchMFPBuyerActivity("/mfp-orders/my-orders?limit=50", "orders"),
+    ])
+      .then(([requestResult, orderResult]) => {
+        if (!isMounted) return;
+        setMfpRequests(requestResult.requests || []);
+        setMfpRequestTotal(requestResult.pagination?.total || 0);
+        setMfpOrders(orderResult.orders || []);
+        setMfpActivityError("");
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setMfpActivityError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load your MFP order activity.",
+          );
+        }
+      })
+      .finally(() => {
+        if (isMounted) setMfpActivityLoading(false);
       });
 
     return () => {
@@ -345,7 +419,12 @@ function UserDashboard() {
                     <Package size={19} className="text-[#347548]" />
                   </div>
                   <p className="mt-3 text-3xl font-extrabold">
-                    {ordersLoading ? "…" : ordersError ? "—" : orderTotal}
+                    {ordersLoading || (user.role === "buyer" && mfpActivityLoading)
+                      ? "…"
+                      : ordersError || (user.role === "buyer" && mfpActivityError)
+                        ? "—"
+                        : orderTotal +
+                          (user.role === "buyer" ? mfpRequestTotal : 0)}
                   </p>
                   <button
                     type="button"
@@ -427,10 +506,17 @@ function UserDashboard() {
                 </div>
                 <button
                   type="button"
-                  disabled={ordersLoading}
+                  disabled={
+                    ordersLoading ||
+                    (user.role === "buyer" && mfpActivityLoading)
+                  }
                   onClick={() => {
                     setOrdersLoading(true);
                     setOrdersError("");
+                    if (user.role === "buyer") {
+                      setMfpActivityLoading(true);
+                      setMfpActivityError("");
+                    }
                     setOrdersRefresh((value) => value + 1);
                   }}
                   className="rounded-xl border border-[#dfe5dc] bg-white px-4 py-2.5 text-sm font-semibold text-[#1d563b] disabled:opacity-50"
@@ -438,23 +524,108 @@ function UserDashboard() {
                   Refresh orders
                 </button>
               </div>
-              {ordersError && (
+              {(ordersError || mfpActivityError) && (
                 <p
                   role="alert"
                   className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
                 >
-                  {ordersError}
+                  {ordersError || mfpActivityError}
                 </p>
               )}
-              {ordersLoading ? (
+              {ordersLoading ||
+              (user.role === "buyer" && mfpActivityLoading) ? (
                 <div className="rounded-2xl border border-[#e4e8df] bg-white px-6 py-16 text-center text-sm text-gray-500">
                   Loading your orders…
                 </div>
-              ) : orders.length ? (
-                orders.map((order) => (
-                  <OrderCard key={order._id} order={order} />
-                ))
-              ) : ordersError ? null : (
+              ) : orders.length ||
+                mfpRequests.length ||
+                mfpOrders.length ? (
+                <div className="space-y-6">
+                  {mfpRequests.length > 0 && (
+                    <section className="space-y-3">
+                      <div>
+                        <h3 className="text-lg font-bold">MFP bulk requests</h3>
+                        <p className="mt-1 text-sm text-gray-500">
+                          Track producer matching and SHG fulfillment.
+                        </p>
+                      </div>
+                      {mfpRequests.map((request) => {
+                        const confirmedOrder = mfpOrders.find(
+                          (order) =>
+                            String(
+                              order.buyerRequest?._id || order.buyerRequest,
+                            ) === String(request._id),
+                        );
+                        const requestStatus = (request.status || "submitted")
+                          .replace(/_/g, " ")
+                          .replace(/\b\w/g, (letter) => letter.toUpperCase());
+                        return (
+                          <article
+                            key={request._id}
+                            className="rounded-2xl border border-[#e4e8df] bg-white p-5 shadow-sm"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div>
+                                <p className="font-bold">
+                                  {request.mfpProduct?.name ||
+                                    request.mfpType ||
+                                    "MFP bulk request"}
+                                </p>
+                                <p className="mt-1 text-xs text-gray-500">
+                                  {request.requestNumber} ·{" "}
+                                  {new Date(request.createdAt).toLocaleDateString(
+                                    "en-IN",
+                                    {
+                                      day: "numeric",
+                                      month: "short",
+                                      year: "numeric",
+                                    },
+                                  )}
+                                </p>
+                              </div>
+                              <span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                                {requestStatus}
+                              </span>
+                            </div>
+                            <div className="mt-4 grid gap-2 text-sm text-gray-600 sm:grid-cols-2">
+                              <p>
+                                Requested: {request.requestedQuantity}{" "}
+                                {request.quantityUnit} ·{" "}
+                                {request.grade?.name || "Grade not set"}
+                              </p>
+                              <p>
+                                Accepted: {request.totalAcceptedQuantity || 0}{" "}
+                                {request.quantityUnit}
+                              </p>
+                              {request.cancellationReason && (
+                                <p className="text-red-700 sm:col-span-2">
+                                  {request.cancellationReason}
+                                </p>
+                              )}
+                              {confirmedOrder && (
+                                <p className="font-semibold text-[#1d563b] sm:col-span-2">
+                                  Confirmed order {confirmedOrder.orderNumber}:{" "}
+                                  {confirmedOrder.confirmedQuantity}{" "}
+                                  {confirmedOrder.quantityUnit}
+                                </p>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </section>
+                  )}
+
+                  {orders.length > 0 && (
+                    <section className="space-y-3">
+                      <h3 className="text-lg font-bold">Artisan product orders</h3>
+                      {orders.map((order) => (
+                        <OrderCard key={order._id} order={order} />
+                      ))}
+                    </section>
+                  )}
+                </div>
+              ) : ordersError || mfpActivityError ? null : (
                 <div className="rounded-2xl border border-[#e4e8df] bg-white px-6 py-16 text-center shadow-sm">
                   <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#edf3e9] text-[#347548]">
                     <Package size={27} />

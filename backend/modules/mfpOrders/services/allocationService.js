@@ -23,41 +23,6 @@ const generateAllocationNumber = () => {
     return `ALLOC-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 };
 
-const calculateDistanceKm = (pointA, pointB) => {
-    if (
-        !pointA ||
-        !pointB ||
-        !Array.isArray(pointA.coordinates) ||
-        !Array.isArray(pointB.coordinates) ||
-        pointA.coordinates.length !== 2 ||
-        pointB.coordinates.length !== 2
-    ) {
-        return null;
-    }
-
-    const [lon1, lat1] = pointA.coordinates;
-    const [lon2, lat2] = pointB.coordinates;
-
-    const toRadians = (value) => (value * Math.PI) / 180;
-
-    const earthRadiusKm = 6371;
-
-    const dLat = toRadians(lat2 - lat1);
-    const dLon = toRadians(lon2 - lon1);
-
-    const a =
-        Math.sin(dLat / 2) ** 2 +
-        Math.cos(toRadians(lat1)) *
-            Math.cos(toRadians(lat2)) *
-            Math.sin(dLon / 2) ** 2;
-
-    return (
-        earthRadiusKm *
-        2 *
-        Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-    );
-};
-
 const getAvailableStockInKg = async ({
     shgId,
     mfpProductId,
@@ -72,7 +37,12 @@ const getAvailableStockInKg = async ({
         status: "active",
         $expr: {
             $gt: [
-                { $subtract: ["$quantityAvailable", "$quantityReserved"] },
+                {
+                    $subtract: [
+                        "$quantityAvailable",
+                        { $ifNull: ["$quantityReserved", 0] },
+                    ],
+                },
                 0,
             ],
         },
@@ -126,14 +96,9 @@ const findEligibleSHGs = async ({
     const shgs = await SHG.find({
         verificationStatus: "approved",
         isActive: true,
-        "location.type": "Point",
-        "location.coordinates.0": { $exists: true },
-        "location.coordinates.1": { $exists: true },
     })
         .session(session)
         .lean();
-
-    const deliveryLocation = buyerRequest.deliveryLocation?.location;
 
     const eligibleSHGs = [];
 
@@ -149,15 +114,6 @@ const findEligibleSHGs = async ({
             continue;
         }
 
-        const distanceKm = calculateDistanceKm(
-            shg.location,
-            deliveryLocation
-        );
-
-        if (distanceKm === null) {
-            continue;
-        }
-
         const workloadKg = await getSHGWorkload({
             shgId: shg._id,
             session,
@@ -166,18 +122,17 @@ const findEligibleSHGs = async ({
         eligibleSHGs.push({
             shg,
             availableStockKg,
-            distanceKm,
             workloadKg,
         });
     }
 
-    // Prioritize shorter distance, then lower active workload.
+    // Prioritize lower active workload, then greater available stock.
     eligibleSHGs.sort((a, b) => {
-        if (a.distanceKm !== b.distanceKm) {
-            return a.distanceKm - b.distanceKm;
+        if (a.workloadKg !== b.workloadKg) {
+            return a.workloadKg - b.workloadKg;
         }
 
-        return a.workloadKg - b.workloadKg;
+        return b.availableStockKg - a.availableStockKg;
     });
 
     return eligibleSHGs;
@@ -299,10 +254,6 @@ const createAllocationsForBuyerRequest = async ({
                     allocationType: "primary",
                     status: "offered",
                     acceptanceDeadline,
-                    distanceKm: candidate.distanceKm,
-                    shgLocationSnapshot: candidate.shg.location,
-                    deliveryLocationSnapshot:
-                        buyerRequest.deliveryLocation.location,
                     stockReserved: false,
                     reservedBatches: [],
                 });
@@ -373,6 +324,5 @@ const createAllocationsForBuyerRequest = async ({
 
 module.exports = {
     createAllocationsForBuyerRequest,
-    calculateDistanceKm,
     findEligibleSHGs,
 };

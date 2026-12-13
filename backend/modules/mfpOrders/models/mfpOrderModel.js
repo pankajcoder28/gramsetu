@@ -88,24 +88,6 @@ const mfpOrderSchema = new mongoose.Schema(
                 required: true,
                 trim: true,
             },
-            location: {
-                type: {
-                    type: String,
-                    enum: ["Point"],
-                    default: "Point",
-                },
-                coordinates: {
-                    type: [Number],
-                    required: true,
-                    validate: {
-                        validator: (coordinates) =>
-                            Array.isArray(coordinates) &&
-                            coordinates.length === 2 &&
-                            coordinates.every(Number.isFinite),
-                        message: "Valid GeoJSON coordinates are required",
-                    },
-                },
-            },
         },
 
         status: {
@@ -178,10 +160,6 @@ const mfpOrderSchema = new mongoose.Schema(
 mfpOrderSchema.index({
     buyer: 1,
     createdAt: -1,
-});
-
-mfpOrderSchema.index({
-    "deliveryLocation.location": "2dsphere",
 });
 
 module.exports = mongoose.model("MFPOrder", mfpOrderSchema);

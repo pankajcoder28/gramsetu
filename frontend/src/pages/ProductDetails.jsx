@@ -34,6 +34,40 @@ const API_BASE_URL = (
 const checkoutInputClass =
   "w-full rounded-xl border border-[#dfe5dc] bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#347548] focus:ring-2 focus:ring-[#347548]/15";
 
+async function mfpOrderRequest(path, { method = "GET", body } = {}) {
+  const token = getAuthToken();
+  if (!token) {
+    throw new Error("Your session has expired. Please sign in again.");
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error("Unable to reach the MFP order service.", {
+        cause: error,
+      });
+    }
+
+    throw error;
+  }
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.message || `Request failed (${response.status}).`);
+  }
+
+  return result.data;
+}
+
 function ProductDetails() {
   const { productId } = useParams();
   const location = useLocation();
@@ -57,6 +91,15 @@ function ProductDetails() {
   const [isOrdering, setIsOrdering] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [checkoutError, setCheckoutError] = useState("");
+  const [isBulkRequestOpen, setIsBulkRequestOpen] = useState(false);
+  const [mfpProducts, setMfpProducts] = useState([]);
+  const [selectedMfpProductId, setSelectedMfpProductId] = useState("");
+  const [mfpGrades, setMfpGrades] = useState([]);
+  const [selectedMfpGradeId, setSelectedMfpGradeId] = useState("");
+  const [mfpQuantity, setMfpQuantity] = useState("");
+  const [mfpUnit, setMfpUnit] = useState("tonne");
+  const [isMfpCatalogLoading, setIsMfpCatalogLoading] = useState(false);
+  const [isMfpGradesLoading, setIsMfpGradesLoading] = useState(false);
 
   useEffect(() => {
     if (localProduct) return undefined;
@@ -94,6 +137,7 @@ function ProductDetails() {
 
   const visibleProduct =
     product && String(product.id) === productId ? product : fallbackProduct;
+  const isMfpProduct = String(visibleProduct?.id || "").startsWith("mfp-");
   const images = visibleProduct?.images?.length
     ? visibleProduct.images
     : visibleProduct?.image
@@ -146,6 +190,134 @@ function ProductDetails() {
 
     setCheckoutError("");
     setIsCheckoutOpen(true);
+  };
+
+  const openMfpBulkRequest = async () => {
+    if (!user) {
+      navigate("/login", { state: { from: location.pathname } });
+      return;
+    }
+
+    if (user.role !== "buyer") {
+      toast.error("Sign in with a buyer account to request MFP produce in bulk.");
+      return;
+    }
+
+    setCheckoutError("");
+    setIsBulkRequestOpen(true);
+    setIsMfpCatalogLoading(true);
+    setIsMfpGradesLoading(false);
+    setSelectedMfpProductId("");
+    setMfpGrades([]);
+    setSelectedMfpGradeId("");
+    try {
+      const products = await mfpOrderRequest(
+        "/mfp-orders/buyer-requests/catalog/products",
+      );
+      const availableProducts = Array.isArray(products) ? products : [];
+      setMfpProducts(availableProducts);
+
+      const matchingProduct = availableProducts.find(
+        (item) =>
+          item.name.trim().toLowerCase() ===
+          visibleProduct.name.trim().toLowerCase(),
+      );
+      setSelectedMfpProductId(matchingProduct?._id || "");
+      setIsMfpGradesLoading(Boolean(matchingProduct));
+    } catch (requestError) {
+      setIsMfpGradesLoading(false);
+      setCheckoutError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to load MFP products.",
+      );
+    } finally {
+      setIsMfpCatalogLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isBulkRequestOpen || !selectedMfpProductId) {
+      return undefined;
+    }
+
+    let isCurrent = true;
+    mfpOrderRequest(
+      `/mfp-orders/buyer-requests/catalog/products/${encodeURIComponent(selectedMfpProductId)}/grades`,
+    )
+      .then((grades) => {
+        if (!isCurrent) return;
+        const availableGrades = Array.isArray(grades) ? grades : [];
+        setMfpGrades(availableGrades);
+        setSelectedMfpGradeId(
+          availableGrades.length === 1 ? availableGrades[0]._id : "",
+        );
+      })
+      .catch((requestError) => {
+        if (isCurrent) {
+          setCheckoutError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Unable to load grades for this product.",
+          );
+        }
+      })
+      .finally(() => {
+        if (isCurrent) setIsMfpGradesLoading(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [isBulkRequestOpen, selectedMfpProductId]);
+
+  const submitMfpBulkRequest = async (event) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const token = getAuthToken();
+    if (!token) {
+      setCheckoutError("Your session has expired. Please sign in again.");
+      return;
+    }
+
+    setIsOrdering(true);
+    setCheckoutError("");
+    try {
+      const result = await mfpOrderRequest("/mfp-orders/buyer-requests", {
+        method: "POST",
+        body: {
+          mfpProductId: selectedMfpProductId,
+          gradeId: selectedMfpGradeId,
+          requestedQuantity: Number(mfpQuantity),
+          quantityUnit: mfpUnit,
+          deliveryLocation: {
+            addressLine1: formData.get("bulkAddressLine1"),
+            addressLine2: formData.get("bulkAddressLine2") || "",
+            village: formData.get("bulkVillage") || "",
+            district: formData.get("bulkDistrict"),
+            state: formData.get("bulkState"),
+            pincode: formData.get("bulkPincode"),
+          },
+          notes: formData.get("bulkNotes") || "",
+        },
+      });
+
+      const requestNumber = result.request?.requestNumber;
+      toast.success(
+        requestNumber
+          ? `Bulk request ${requestNumber} submitted.`
+          : "Bulk order request submitted.",
+      );
+      navigate("/user", { state: { section: "orders" } });
+    } catch (requestError) {
+      setCheckoutError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to submit your bulk order request.",
+      );
+    } finally {
+      setIsOrdering(false);
+    }
   };
 
   const submitOrder = async (event) => {
@@ -329,7 +501,13 @@ function ProductDetails() {
 
             <p className="mt-5 text-3xl font-extrabold text-[#1d563b]">
               ₹{Number(visibleProduct.price).toLocaleString("en-IN")}
+              {visibleProduct.priceUnit && ` /${visibleProduct.priceUnit}`}
             </p>
+            {isMfpProduct && (
+              <p className="mt-1 text-xs text-gray-500">
+                Final bulk pricing may vary with quantity and producer availability.
+              </p>
+            )}
 
             {hasInventory && (
               <p
@@ -376,17 +554,205 @@ function ProductDetails() {
             <div className="mt-7 flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={openCheckout}
-                disabled={!canPurchase}
+                onClick={isMfpProduct ? openMfpBulkRequest : openCheckout}
+                disabled={!isMfpProduct && !canPurchase}
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1d563b] px-6 py-3.5 text-sm font-bold text-white transition hover:bg-[#16452f] disabled:cursor-not-allowed disabled:bg-gray-300"
               >
-                {canPurchase ? "Buy now · Cash on delivery" : "Not available to order"}
+                {isMfpProduct
+                  ? "Request in bulk"
+                  : canPurchase
+                    ? "Buy now · Cash on delivery"
+                    : "Not available to order"}
               </button>
             </div>
-            {!canPurchase && (
+            {!isMfpProduct && !canPurchase && (
               <p className="mt-2 text-xs text-gray-500">
                 {orderUnavailableReason}
               </p>
+            )}
+
+            {isBulkRequestOpen && (
+              <section
+                id="mfp-bulk-request"
+                className="mt-6 rounded-2xl border border-[#dfe5dc] bg-white p-5 shadow-sm sm:p-6"
+              >
+                <div className="mb-5 flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-extrabold">Request a bulk order</h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                      SHGs will be matched to your requested produce and quantity.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close bulk order request"
+                    onClick={() => {
+                      setIsBulkRequestOpen(false);
+                      setCheckoutError("");
+                    }}
+                    className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                {isMfpCatalogLoading ? (
+                  <p className="py-6 text-center text-sm text-gray-500">
+                    Loading available MFP products…
+                  </p>
+                ) : (
+                  <form onSubmit={submitMfpBulkRequest} className="space-y-4">
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-semibold">
+                        Forest produce
+                      </span>
+                      <select
+                        required
+                        value={selectedMfpProductId}
+                        onChange={(event) => {
+                          setSelectedMfpProductId(event.target.value);
+                          setIsMfpGradesLoading(Boolean(event.target.value));
+                          setMfpGrades([]);
+                          setSelectedMfpGradeId("");
+                        }}
+                        className={checkoutInputClass}
+                      >
+                        <option value="">Select an available MFP product</option>
+                        {mfpProducts.map((item) => (
+                          <option key={item._id} value={item._id}>
+                            {item.name} ({item.code})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <label className="block sm:col-span-1">
+                        <span className="mb-1.5 block text-sm font-semibold">
+                          Grade
+                        </span>
+                        <select
+                          required
+                          value={selectedMfpGradeId}
+                          onChange={(event) =>
+                            setSelectedMfpGradeId(event.target.value)
+                          }
+                          disabled={!selectedMfpProductId || isMfpGradesLoading}
+                          className={checkoutInputClass}
+                        >
+                          <option value="">
+                            {isMfpGradesLoading ? "Loading grades…" : "Select grade"}
+                          </option>
+                          {mfpGrades.map((grade) => (
+                            <option key={grade._id} value={grade._id}>
+                              {grade.name} ({grade.code})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block sm:col-span-1">
+                        <span className="mb-1.5 block text-sm font-semibold">
+                          Quantity
+                        </span>
+                        <input
+                          type="number"
+                          min="0.001"
+                          step="0.001"
+                          required
+                          value={mfpQuantity}
+                          onChange={(event) => setMfpQuantity(event.target.value)}
+                          className={checkoutInputClass}
+                        />
+                      </label>
+                      <label className="block sm:col-span-1">
+                        <span className="mb-1.5 block text-sm font-semibold">
+                          Unit
+                        </span>
+                        <select
+                          value={mfpUnit}
+                          onChange={(event) => setMfpUnit(event.target.value)}
+                          className={checkoutInputClass}
+                        >
+                          <option value="kg">Kilograms</option>
+                          <option value="quintal">Quintals</option>
+                          <option value="tonne">Tonnes</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <CheckoutField
+                        label="Address line 1"
+                        name="bulkAddressLine1"
+                        required
+                        autoComplete="address-line1"
+                      />
+                      <CheckoutField
+                        label="Address line 2"
+                        name="bulkAddressLine2"
+                        autoComplete="address-line2"
+                      />
+                      <CheckoutField
+                        label="Village (optional)"
+                        name="bulkVillage"
+                      />
+                      <CheckoutField
+                        label="District"
+                        name="bulkDistrict"
+                        required
+                      />
+                      <CheckoutField
+                        label="State"
+                        name="bulkState"
+                        required
+                        autoComplete="address-level1"
+                      />
+                      <CheckoutField
+                        label="PIN code"
+                        name="bulkPincode"
+                        required
+                        autoComplete="postal-code"
+                      />
+                    </div>
+
+                    <CheckoutField
+                      label="Notes (optional)"
+                      name="bulkNotes"
+                    />
+
+                    {mfpProducts.length === 0 && !checkoutError && (
+                      <p
+                        role="status"
+                        className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"
+                      >
+                        No active MFP products are available for bulk ordering yet.
+                      </p>
+                    )}
+                    {checkoutError && (
+                      <p
+                        role="alert"
+                        className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
+                      >
+                        {checkoutError}
+                      </p>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={
+                        isOrdering ||
+                        isMfpCatalogLoading ||
+                        isMfpGradesLoading ||
+                        !selectedMfpProductId ||
+                        !selectedMfpGradeId ||
+                        mfpProducts.length === 0
+                      }
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#1d563b] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#16452f] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {isOrdering ? "Submitting request…" : "Submit bulk request"}
+                    </button>
+                  </form>
+                )}
+              </section>
             )}
 
             {isCheckoutOpen && (
@@ -560,6 +926,7 @@ function CheckoutField({
   required = false,
   defaultValue = "",
   autoComplete,
+  onChange,
 }) {
   return (
     <label className="block">
@@ -573,6 +940,7 @@ function CheckoutField({
         required={required}
         defaultValue={defaultValue}
         autoComplete={autoComplete}
+        onChange={onChange}
         className={checkoutInputClass}
       />
     </label>

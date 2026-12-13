@@ -106,28 +106,6 @@ const mfpOrderAllocationSchema = new mongoose.Schema(
             default: null,
         },
 
-        distanceKm: {
-            type: Number,
-            min: 0,
-            default: null,
-        },
-
-        estimatedTravelTimeMinutes: {
-            type: Number,
-            min: 0,
-            default: null,
-        },
-
-        shgLocationSnapshot: {
-            latitude: Number,
-            longitude: Number,
-        },
-
-        deliveryLocationSnapshot: {
-            latitude: Number,
-            longitude: Number,
-        },
-
         stockReservationExpiresAt: {
             type: Date,
             default: null,

@@ -151,8 +151,6 @@ const createReplacementForAllocation = async ({
             const matchingSHGs = await findMatchingSHGs({
                 mfpProductId: buyerRequest.mfpProduct,
                 gradeId: buyerRequest.grade,
-                deliveryLocation:
-                    buyerRequest.deliveryLocation.location,
                 session,
                 limit: 100,
             });
@@ -192,7 +190,6 @@ const createReplacementForAllocation = async ({
                         candidate.shg.name ||
                         candidate.shg.groupName,
                     availableStockKg: candidate.availableStockKg,
-                    distanceKm: candidate.distanceKm,
                 }));
 
             const allocationQuantity = convertFromKg(
@@ -231,11 +228,6 @@ const createReplacementForAllocation = async ({
                         Date.now() +
                             ACCEPTANCE_WINDOW_HOURS * 60 * 60 * 1000
                     ),
-                    distanceKm: selectedCandidate.distanceKm,
-                    shgLocationSnapshot:
-                        selectedCandidate.shg.location,
-                    deliveryLocationSnapshot:
-                        buyerRequest.deliveryLocation.location,
                     stockReserved: false,
                     reservedBatches: [],
                 });

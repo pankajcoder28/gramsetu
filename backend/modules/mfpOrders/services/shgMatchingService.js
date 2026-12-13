@@ -9,41 +9,6 @@ const {
 
 const AppError = require("../../../shared/utils/AppError");
 
-const calculateDistanceKm = (pointA, pointB) => {
-    if (
-        !pointA ||
-        !pointB ||
-        !Array.isArray(pointA.coordinates) ||
-        !Array.isArray(pointB.coordinates) ||
-        pointA.coordinates.length !== 2 ||
-        pointB.coordinates.length !== 2
-    ) {
-        return null;
-    }
-
-    const [longitude1, latitude1] = pointA.coordinates;
-    const [longitude2, latitude2] = pointB.coordinates;
-
-    const toRadians = (degrees) => (degrees * Math.PI) / 180;
-
-    const earthRadiusKm = 6371;
-
-    const latitudeDifference = toRadians(latitude2 - latitude1);
-    const longitudeDifference = toRadians(longitude2 - longitude1);
-
-    const haversine =
-        Math.sin(latitudeDifference / 2) ** 2 +
-        Math.cos(toRadians(latitude1)) *
-            Math.cos(toRadians(latitude2)) *
-            Math.sin(longitudeDifference / 2) ** 2;
-
-    return (
-        earthRadiusKm *
-        2 *
-        Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine))
-    );
-};
-
 const getSHGAvailableInventory = async ({
     shgId,
     mfpProductId,
@@ -120,25 +85,12 @@ const getSHGActiveWorkload = async ({
 const findMatchingSHGs = async ({
     mfpProductId,
     gradeId,
-    deliveryLocation,
     session,
     limit = 20,
 }) => {
     if (!mfpProductId || !gradeId) {
         throw new AppError(
             "MFP product and grade are required for SHG matching",
-            400
-        );
-    }
-
-    if (
-        !deliveryLocation ||
-        deliveryLocation.type !== "Point" ||
-        !Array.isArray(deliveryLocation.coordinates) ||
-        deliveryLocation.coordinates.length !== 2
-    ) {
-        throw new AppError(
-            "A valid GeoJSON delivery location is required",
             400
         );
     }
@@ -151,9 +103,6 @@ const findMatchingSHGs = async ({
     const shgs = await SHG.find({
         verificationStatus: "approved",
         isActive: true,
-        "location.type": "Point",
-        "location.coordinates.0": { $exists: true },
-        "location.coordinates.1": { $exists: true },
     })
         .session(session || null)
         .lean();
@@ -172,15 +121,6 @@ const findMatchingSHGs = async ({
             continue;
         }
 
-        const distanceKm = calculateDistanceKm(
-            shg.location,
-            deliveryLocation
-        );
-
-        if (distanceKm === null) {
-            continue;
-        }
-
         const activeWorkloadKg = await getSHGActiveWorkload({
             shgId: shg._id,
             session,
@@ -191,19 +131,13 @@ const findMatchingSHGs = async ({
                 _id: shg._id,
                 name: shg.name,
                 groupName: shg.groupName,
-                location: shg.location,
             },
             availableStockKg,
             activeWorkloadKg,
-            distanceKm,
         });
     }
 
     matchingSHGs.sort((a, b) => {
-        if (a.distanceKm !== b.distanceKm) {
-            return a.distanceKm - b.distanceKm;
-        }
-
         if (a.activeWorkloadKg !== b.activeWorkloadKg) {
             return a.activeWorkloadKg - b.activeWorkloadKg;
         }
@@ -215,7 +149,6 @@ const findMatchingSHGs = async ({
 };
 
 module.exports = {
-    calculateDistanceKm,
     getSHGAvailableInventory,
     getSHGActiveWorkload,
     findMatchingSHGs,

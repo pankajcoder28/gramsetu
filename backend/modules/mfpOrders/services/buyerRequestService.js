@@ -17,27 +17,38 @@ const generateRequestNumber = () => {
         .toUpperCase()}`;
 };
 
+const getMFPOrderProducts = async () =>
+    MFPProduct.find({ isActive: true })
+        .select("name code description standardUnit")
+        .sort({ name: 1 })
+        .lean();
+
+const getMFPOrderProductGrades = async (productId) => {
+    if (!mongoose.isValidObjectId(productId)) {
+        throw new AppError("Invalid MFP product ID", 400);
+    }
+
+    const productExists = await MFPProduct.exists({
+        _id: productId,
+        isActive: true,
+    });
+
+    if (!productExists) {
+        throw new AppError("MFP product not found", 404);
+    }
+
+    return MFPGrade.find({
+        mfpProduct: productId,
+        isActive: true,
+    })
+        .select("name code description qualityParameters")
+        .sort({ name: 1 })
+        .lean();
+};
+
 const validateDeliveryLocation = (location) => {
     if (!location || typeof location !== "object") {
         throw new AppError("Delivery location is required", 400);
-    }
-
-    const coordinates = location.location?.coordinates;
-
-    if (
-        location.location?.type !== "Point" ||
-        !Array.isArray(coordinates) ||
-        coordinates.length !== 2 ||
-        !coordinates.every(Number.isFinite) ||
-        coordinates[0] < -180 ||
-        coordinates[0] > 180 ||
-        coordinates[1] < -90 ||
-        coordinates[1] > 90
-    ) {
-        throw new AppError(
-            "Valid GeoJSON delivery coordinates are required",
-            400
-        );
     }
 
     const requiredFields = [
@@ -140,10 +151,6 @@ const createBuyerRequest = async ({
             district: deliveryLocation.district.trim(),
             state: deliveryLocation.state.trim(),
             pincode: deliveryLocation.pincode.trim(),
-            location: {
-                type: "Point",
-                coordinates: deliveryLocation.location.coordinates,
-            },
         },
         status: "submitted",
         totalAllocatedQuantity: 0,
@@ -274,6 +281,8 @@ const getBuyerRequestById = async ({
 };
 
 module.exports = {
+    getMFPOrderProducts,
+    getMFPOrderProductGrades,
     createBuyerRequest,
     getBuyerRequests,
     getAllBuyerRequests,

@@ -294,7 +294,7 @@ function AdminDashboard() {
     const initialLoadId = window.setTimeout(() => loadBulkOrders(), 0);
     const intervalId = window.setInterval(
       () => loadBulkOrders({ notify: true }),
-      30000,
+      5000,
     );
 
     return () => {

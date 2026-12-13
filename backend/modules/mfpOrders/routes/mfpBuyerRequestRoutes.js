@@ -19,6 +19,18 @@ router.use(protect);
 // BUYER ROUTES
 // ==========================================
 
+router.get(
+    "/catalog/products",
+    authorize(ROLES.BUYER),
+    mfpBuyerRequestController.getMFPOrderCatalog
+);
+
+router.get(
+    "/catalog/products/:productId/grades",
+    authorize(ROLES.BUYER),
+    mfpBuyerRequestController.getMFPOrderGrades
+);
+
 // Submit a new MFP bulk purchase request.
 router.post(
     "/",

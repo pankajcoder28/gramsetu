@@ -345,6 +345,7 @@ function Home({
                       <div className="mt-auto flex flex-col gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
                         <span className="text-sm font-extrabold text-[#1d563b] sm:text-xl">
                           ₹{product.price.toLocaleString("en-IN")}
+                          {product.priceUnit && ` /${product.priceUnit}`}
                         </span>
 
                         <Link

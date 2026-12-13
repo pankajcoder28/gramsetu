@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 const {
     getBuyerMFPOrders,
     getBuyerMFPOrderById,
+    getMFPOrderByRequestId,
 } = require("../services/mfpOrderService");
 
 const MFPOrder = require("../models/mfpOrderModel");
@@ -40,6 +41,18 @@ const getMyMFPOrderById = catchAsync(async (req, res) => {
     if (!order) {
         throw new AppError("MFP order not found", 404);
     }
+
+    return res.status(200).json({
+        success: true,
+        data: order,
+    });
+});
+
+const getMyMFPOrderByRequestId = catchAsync(async (req, res) => {
+    const order = await getMFPOrderByRequestId({
+        buyerRequestId: req.params.buyerRequestId,
+        buyerId: req.user._id,
+    });
 
     return res.status(200).json({
         success: true,
@@ -130,6 +143,7 @@ const getAdminMFPOrderById = catchAsync(async (req, res) => {
 module.exports = {
     getMyMFPOrders,
     getMyMFPOrderById,
+    getMyMFPOrderByRequestId,
     getAllMFPOrders,
     getAdminMFPOrderById,
 };

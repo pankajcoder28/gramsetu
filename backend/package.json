@@ -7,6 +7,7 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "migrate:user-phone-index": "node scripts/migrateUserPhoneIndex.js",
+    "seed:mfp-products": "node scripts/seedMFPProducts.js",
     "create-admin": "npm run migrate:user-phone-index && node scripts/createAdmin.js"
   },
   "dependencies": {
