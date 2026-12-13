@@ -20,7 +20,6 @@ function Login() {
           email: formData.get("email"),
           password: formData.get("password"),
         },
-        formData.get("remember") === "on",
       );
       toast.success(`Welcome back, ${user.name}!`);
       navigate(
@@ -28,6 +27,10 @@ function Login() {
           ? "/admin"
           : user.role === "artisan"
             ? "/artisan"
+            : user.role === "shg"
+            ? "/shg"
+            : ["buyer", "user"].includes(user.role)
+              ? "/user"
             : "/",
         { replace: true },
       );
@@ -131,20 +134,6 @@ function Login() {
           </div>
         </div>
 
-        {/* Remember Me */}
-        <div className="flex items-center gap-2">
-          <input
-            id="remember"
-            name="remember"
-            type="checkbox"
-            className="h-4 w-4 accent-[#1d563b]"
-          />
-
-          <label htmlFor="remember" className="text-sm text-gray-600">
-            Remember me
-          </label>
-        </div>
-
         {/* Submit */}
         <button
           type="submit"
@@ -158,7 +147,7 @@ function Login() {
       <p className="mt-8 text-center text-sm text-gray-500">
         Don't have an account?{" "}
         <Link
-          to="/register"
+          to="/userregister"
           className="font-bold text-[#347548] hover:underline"
         >
           Create an account

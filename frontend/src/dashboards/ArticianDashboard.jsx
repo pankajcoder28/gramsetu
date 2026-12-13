@@ -9,17 +9,20 @@ import {
   FileCheck2,
   FileText,
   MapPin,
+  PackagePlus,
   RefreshCw,
   ShieldCheck,
   Upload,
   UserRound,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { DashboardMenuButton, DashboardSidebar } from "./DashboardNavigation";
 import { getAuthToken, getAuthenticatedUser } from "../auth/user/authService";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000/api/v1"
 ).replace(/\/+$/, "");
+const PRODUCT_API_BASE_URL = `${API_BASE_URL.replace(/\/v1$/, "")}/artisan/products`;
 
 const craftCategories = [
   { value: "pattachitra", label: "Pattachitra" },
@@ -95,14 +98,50 @@ async function artisanRequest(path, { method = "GET", body } = {}) {
 
   const result = await response.json().catch(() => null);
   if (response.status === 404 && path === "/artisans/verification/me") {
-    return { application: null };
+    return null;
   }
 
   if (!response.ok || !result?.success) {
     throw new Error(result?.message || `Request failed (${response.status}).`);
   }
 
-  return { application: result.data };
+  return result.data;
+}
+
+async function artisanProductRequest(path, { method = "GET", body } = {}) {
+  const token = getAuthToken();
+  if (!token) {
+    throw new Error("Your session has expired. Please sign in again.");
+  }
+
+  let response;
+  try {
+    response = await fetch(`${PRODUCT_API_BASE_URL}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body && !(body instanceof FormData)
+          ? { "Content-Type": "application/json" }
+          : {}),
+      },
+      ...(body
+        ? { body: body instanceof FormData ? body : JSON.stringify(body) }
+        : {}),
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error("Unable to reach the GramSetu backend.");
+    }
+
+    throw error;
+  }
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.message || `Request failed (${response.status}).`);
+  }
+
+  return result.data;
 }
 
 function formatDate(value) {
@@ -120,6 +159,14 @@ function formatFileSize(value) {
   return `${(value / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function formatCurrency(value) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
 function StatusBadge({ status }) {
   return (
     <span
@@ -135,9 +182,15 @@ function StatusBadge({ status }) {
 function ArticianDashboard() {
   const [user] = useState(() => getAuthenticatedUser());
   const [application, setApplication] = useState(null);
+  const [products, setProducts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isProductSubmitting, setIsProductSubmitting] = useState(false);
+  const [submittingProductId, setSubmittingProductId] = useState("");
+  const [isProductsLoading, setIsProductsLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [productsLoadError, setProductsLoadError] = useState("");
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const loadApplication = useCallback(async () => {
     setIsLoading(true);
@@ -145,7 +198,7 @@ function ArticianDashboard() {
 
     try {
       const result = await artisanRequest("/artisans/verification/me");
-      setApplication(result.application);
+      setApplication(result);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Unable to load your dashboard.";
@@ -161,6 +214,30 @@ function ArticianDashboard() {
       loadApplication();
     }
   }, [loadApplication, user]);
+
+  const loadProducts = useCallback(async () => {
+    setIsProductsLoading(true);
+    setProductsLoadError("");
+
+    try {
+      const result = await artisanProductRequest("");
+      setProducts(Array.isArray(result) ? result : []);
+    } catch (error) {
+      setProductsLoadError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load your products.",
+      );
+    } finally {
+      setIsProductsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (application?.verificationStatus === "approved") {
+      loadProducts();
+    }
+  }, [application?.verificationStatus, loadProducts]);
 
   const handleApplicationSubmit = async (event) => {
     event.preventDefault();
@@ -189,7 +266,7 @@ function ArticianDashboard() {
         method: "POST",
         body: formData,
       });
-      setApplication(result.application);
+      setApplication(result);
       form.reset();
       toast.success("Your artisan verification application was submitted.");
     } catch (error) {
@@ -200,6 +277,99 @@ function ArticianDashboard() {
       );
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const submitProductForApproval = async (productId) => {
+    setSubmittingProductId(productId);
+
+    try {
+      const product = await artisanProductRequest(`/${productId}/submit`, {
+        method: "PATCH",
+      });
+      setProducts((currentProducts) =>
+        currentProducts.map((currentProduct) =>
+          currentProduct._id === productId ? product : currentProduct,
+        ),
+      );
+      toast.success("Product submitted for admin approval.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to submit the product.",
+      );
+    } finally {
+      setSubmittingProductId("");
+    }
+  };
+
+  const handleProductSubmit = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const images = formData.getAll("images").filter(
+      (image) => image instanceof File && image.size > 0,
+    );
+
+    if (images.length === 0) {
+      toast.error("Add at least one product image.");
+      return;
+    }
+
+    if (images.length > 5) {
+      toast.error("You can upload up to 5 product images.");
+      return;
+    }
+
+    if (
+      images.some(
+        (image) =>
+          image.size > 5 * 1024 * 1024 ||
+          !["image/jpeg", "image/png", "image/webp"].includes(image.type),
+      )
+    ) {
+      toast.error("Each image must be JPG, PNG, or WEBP and no larger than 5 MB.");
+      return;
+    }
+
+    const materials = formData
+      .get("materials")
+      ?.toString()
+      .split(",")
+      .map((material) => material.trim())
+      .filter(Boolean);
+    const dimensions = {
+      length: formData.get("length") || undefined,
+      width: formData.get("width") || undefined,
+      height: formData.get("height") || undefined,
+      unit: formData.get("dimensionUnit") || "cm",
+    };
+
+    const weight = {
+      value: formData.get("weight") || undefined,
+      unit: formData.get("weightUnit") || "g",
+    };
+
+    formData.set("materials", JSON.stringify(materials || []));
+    formData.set("dimensions", JSON.stringify(dimensions));
+    formData.set("weight", JSON.stringify(weight));
+
+    setIsProductSubmitting(true);
+    try {
+      const product = await artisanProductRequest("", {
+        method: "POST",
+        body: formData,
+      });
+      setProducts((currentProducts) => [product, ...currentProducts]);
+      form.reset();
+      toast.success("Product added as a draft.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Unable to add your product.",
+      );
+    } finally {
+      setIsProductSubmitting(false);
     }
   };
 
@@ -224,7 +394,11 @@ function ArticianDashboard() {
 
   return (
     <div className="min-h-screen bg-[#f6f7f4] text-[#183b2b] lg:flex">
-      <aside className="bg-[#1d563b] px-5 py-5 text-white lg:min-h-screen lg:w-64 lg:shrink-0 lg:px-6 lg:py-8">
+      <DashboardSidebar
+        id="artisan-dashboard-menu"
+        isOpen={isMenuOpen}
+        onClose={() => setIsMenuOpen(false)}
+      >
         <Link to="/" className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-[#e3aa62]">
             <ShieldCheck size={24} />
@@ -235,9 +409,10 @@ function ArticianDashboard() {
           </span>
         </Link>
 
-        <nav className="mt-8 flex gap-2 lg:flex-col">
+        <nav aria-label="Artisan dashboard" className="mt-8 flex flex-col gap-2">
           <a
             href="#overview"
+            onClick={() => setIsMenuOpen(false)}
             className="flex items-center gap-3 rounded-xl bg-white/10 px-4 py-3 text-sm font-semibold"
           >
             <UserRound size={18} />
@@ -245,10 +420,19 @@ function ArticianDashboard() {
           </a>
           <a
             href="#verification"
+            onClick={() => setIsMenuOpen(false)}
             className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-green-100/80 transition hover:bg-white/10 hover:text-white"
           >
             <FileCheck2 size={18} />
             Verification
+          </a>
+          <a
+            href="#products"
+            onClick={() => setIsMenuOpen(false)}
+            className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-green-100/80 transition hover:bg-white/10 hover:text-white"
+          >
+            <PackagePlus size={18} />
+            Products
           </a>
         </nav>
 
@@ -262,12 +446,20 @@ function ArticianDashboard() {
             Visit marketplace <ArrowUpRight size={14} />
           </Link>
         </div>
-      </aside>
+      </DashboardSidebar>
 
       <main
         id="overview"
         className="min-w-0 flex-1 px-4 py-6 sm:px-7 lg:px-10 lg:py-9"
       >
+        <div className="mb-6 flex items-center gap-3 lg:hidden">
+          <DashboardMenuButton
+            controls="artisan-dashboard-menu"
+            expanded={isMenuOpen}
+            onClick={() => setIsMenuOpen(true)}
+          />
+          <span className="text-sm font-bold text-[#1d563b]">Artisan workspace</span>
+        </div>
         <div className="mx-auto max-w-7xl">
           <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -345,6 +537,313 @@ function ArticianDashboard() {
                   </p>
                   <p className="mt-3 text-2xl font-extrabold">{documentCount}</p>
                 </article>
+              </section>
+
+              <section
+                id="products"
+                className="mt-6 rounded-2xl border border-[#e4e8df] bg-white p-5 shadow-sm sm:p-6"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold uppercase tracking-wide text-[#c1843e]">
+                      Your catalogue
+                    </p>
+                    <h2 className="mt-2 text-xl font-bold">Add a product</h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                      Add a draft product with details and images. It will be
+                      submitted for approval separately.
+                    </p>
+                  </div>
+                  <PackagePlus size={28} className="text-[#347548]" />
+                </div>
+
+                {status !== "approved" ? (
+                  <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                    <p className="font-semibold">
+                      Product management is available after verification.
+                    </p>
+                    <p className="mt-1">
+                      Your current status is{" "}
+                      <span className="font-semibold">
+                        {statusLabels[status] || status}
+                      </span>
+                      . Complete the verification process to add products.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <form
+                      onSubmit={handleProductSubmit}
+                      className="mt-6 border-t border-[#edf0e9] pt-6"
+                    >
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                      <label className="block text-sm font-semibold sm:col-span-2 xl:col-span-1">
+                        Product name
+                        <input
+                          name="name"
+                          type="text"
+                          maxLength={150}
+                          required
+                          className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        />
+                      </label>
+                      <label className="block text-sm font-semibold">
+                        Category
+                        <select
+                          name="category"
+                          required
+                          defaultValue=""
+                          className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        >
+                          <option value="" disabled>
+                            Select category
+                          </option>
+                          {craftCategories.map((category) => (
+                            <option key={category.value} value={category.value}>
+                              {category.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block text-sm font-semibold">
+                        Price (₹)
+                        <input
+                          name="price"
+                          type="number"
+                          min="1"
+                          step="0.01"
+                          required
+                          className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        />
+                      </label>
+                      <label className="block text-sm font-semibold">
+                        Available quantity
+                        <input
+                          name="availableQuantity"
+                          type="number"
+                          min="0"
+                          step="1"
+                          required
+                          className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        />
+                      </label>
+                      <label className="block text-sm font-semibold">
+                        Making duration (days)
+                        <input
+                          name="makingDurationDays"
+                          type="number"
+                          min="1"
+                          step="1"
+                          required
+                          className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        />
+                      </label>
+                      <label className="block text-sm font-semibold">
+                        Materials
+                        <input
+                          name="materials"
+                          type="text"
+                          placeholder="Cotula, natural dye, cloth"
+                          className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        />
+                        <span className="mt-1 block text-xs font-normal text-gray-500">
+                          Separate materials with commas.
+                        </span>
+                      </label>
+                    </div>
+
+                    <label className="mt-4 block text-sm font-semibold">
+                      Description
+                      <textarea
+                        name="description"
+                        rows={4}
+                        maxLength={2000}
+                        required
+                        className="mt-2 w-full resize-y rounded-xl border border-gray-200 px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                      />
+                    </label>
+
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_0.7fr]">
+                      <label className="block text-sm font-semibold">
+                        Length
+                        <input
+                          name="length"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        />
+                      </label>
+                      <label className="block text-sm font-semibold">
+                        Width
+                        <input
+                          name="width"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        />
+                      </label>
+                      <label className="block text-sm font-semibold">
+                        Height
+                        <input
+                          name="height"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        />
+                      </label>
+                      <label className="block text-sm font-semibold">
+                        Unit
+                        <select
+                          name="dimensionUnit"
+                          defaultValue="cm"
+                          className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        >
+                          <option value="cm">cm</option>
+                          <option value="inch">inch</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                      <label className="block text-sm font-semibold">
+                        Weight
+                        <input
+                          name="weight"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        />
+                      </label>
+                      <label className="block text-sm font-semibold">
+                        Weight unit
+                        <select
+                          name="weightUnit"
+                          defaultValue="g"
+                          className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-normal outline-none focus:border-[#347548]"
+                        >
+                          <option value="g">grams</option>
+                          <option value="kg">kilograms</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className="mt-4 block text-sm font-semibold">
+                      Product images
+                      <span className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-gray-300 bg-[#fbfcfa] px-4 py-3 text-sm font-normal text-gray-600">
+                        <Upload size={17} className="shrink-0 text-[#347548]" />
+                        <input
+                          name="images"
+                          type="file"
+                          accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                          multiple
+                          required
+                          className="min-w-0 flex-1 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#edf3e9] file:px-3 file:py-2 file:font-semibold file:text-[#1d563b]"
+                        />
+                      </span>
+                      <span className="mt-2 block text-xs font-normal text-gray-500">
+                        1–5 JPG, PNG, or WEBP images; maximum 5 MB each.
+                      </span>
+                    </label>
+
+                    <button
+                      type="submit"
+                      disabled={isProductSubmitting}
+                      className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-[#1d563b] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#16452f] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {isProductSubmitting && (
+                        <RefreshCw size={16} className="animate-spin" />
+                      )}
+                      {isProductSubmitting ? "Adding product…" : "Add product"}
+                    </button>
+                    </form>
+
+                    <div className="mt-6 border-t border-[#edf0e9] pt-6">
+                      <div className="flex items-center justify-between gap-3">
+                        <h3 className="text-lg font-bold">Your products</h3>
+                        <button
+                          type="button"
+                          onClick={loadProducts}
+                          disabled={isProductsLoading}
+                          className="inline-flex items-center gap-2 text-sm font-semibold text-[#347548] disabled:opacity-60"
+                        >
+                          <RefreshCw
+                            size={15}
+                            className={isProductsLoading ? "animate-spin" : ""}
+                          />
+                          Refresh
+                        </button>
+                      </div>
+
+                      {productsLoadError && (
+                        <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">
+                          {productsLoadError}
+                        </p>
+                      )}
+
+                      {isProductsLoading && products.length === 0 ? (
+                        <p className="mt-4 text-sm text-gray-500">
+                          Loading your products…
+                        </p>
+                      ) : products.length === 0 ? (
+                        <p className="mt-4 text-sm text-gray-500">
+                          No products added yet.
+                        </p>
+                      ) : (
+                        <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                          {products.map((product) => (
+                            <article
+                              key={product._id}
+                              className="overflow-hidden rounded-xl border border-[#edf0e9]"
+                            >
+                              {product.images?.[0]?.url && (
+                                <img
+                                  src={product.images[0].url}
+                                  alt={product.name}
+                                  className="h-40 w-full object-cover"
+                                />
+                              )}
+                              <div className="p-4">
+                                <div className="flex items-start justify-between gap-3">
+                                  <h4 className="font-bold">{product.name}</h4>
+                                  <StatusBadge
+                                    status={product.approvalStatus || "draft"}
+                                  />
+                                </div>
+                                <p className="mt-2 text-sm font-semibold text-[#347548]">
+                                  {formatCurrency(product.price)}
+                                </p>
+                                <p className="mt-1 text-xs text-gray-500">
+                                  {product.availableQuantity} in stock ·{" "}
+                                  {product.category}
+                                </p>
+                                {["draft", "rejected"].includes(
+                                  product.approvalStatus,
+                                ) && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      submitProductForApproval(product._id)
+                                    }
+                                    disabled={submittingProductId !== ""}
+                                    className="mt-4 w-full rounded-lg bg-[#1d563b] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#16452f] disabled:cursor-not-allowed disabled:opacity-60"
+                                  >
+                                    {submittingProductId === product._id
+                                      ? "Submitting…"
+                                      : "Submit for approval"}
+                                  </button>
+                                )}
+                              </div>
+                            </article>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
               </section>
 
               <section className="mt-6 grid gap-6 xl:grid-cols-[1.4fr_0.8fr]">

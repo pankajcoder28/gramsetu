@@ -42,6 +42,13 @@ const createAdmin = async () => {
                 );
             }
 
+            if (!existingUser.isEmailVerified) {
+                existingUser.isEmailVerified = true;
+                await existingUser.save();
+                console.log("Existing admin account email verification enabled.");
+                return;
+            }
+
             console.log("An admin account with that email already exists; no changes made.");
             return;
         }
@@ -51,6 +58,7 @@ const createAdmin = async () => {
             email,
             password,
             role: ROLES.ADMIN,
+            isEmailVerified: true,
         });
 
         console.log("Admin account created successfully.");

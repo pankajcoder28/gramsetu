@@ -29,6 +29,47 @@ export function getAuthToken() {
   return getStoredAuth()?.token || null;
 }
 
+export async function updateUserProfile(profile) {
+  const auth = getStoredAuth();
+  if (!auth) {
+    throw new Error("Your session has expired. Please sign in again.");
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/auth/me`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${auth.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(profile),
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error("Unable to connect to Gramsetu. Check that the backend is running.");
+    }
+
+    throw error;
+  }
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success || !result.data?.user) {
+    throw new Error(result?.message || `Request failed (${response.status}).`);
+  }
+
+  const storage = window.localStorage.getItem(AUTH_STORAGE_KEY)
+    ? window.localStorage
+    : window.sessionStorage;
+  storage.setItem(
+    AUTH_STORAGE_KEY,
+    JSON.stringify({ ...auth, user: result.data.user }),
+  );
+  window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+
+  return result.data.user;
+}
+
 async function submitAuthRequest(
   endpoint,
   payload,
@@ -124,6 +165,43 @@ export async function submitArtisanApplication(application) {
   if (!response.ok || !result?.success) {
     throw new Error(
       result?.message || `Application submission failed (${response.status}).`,
+    );
+  }
+
+  return result.data;
+}
+
+export async function submitSHGProfile(profile) {
+  const auth = getStoredAuth();
+  if (!auth) {
+    throw new Error("Sign in again before submitting your SHG profile.");
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/shgs/profile`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${auth.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(profile),
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error(
+        "Unable to connect to Gramsetu. Check that the backend is running.",
+        { cause: error },
+      );
+    }
+
+    throw error;
+  }
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) {
+    throw new Error(
+      result?.message || `SHG profile submission failed (${response.status}).`,
     );
   }
 

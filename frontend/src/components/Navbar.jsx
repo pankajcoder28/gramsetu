@@ -15,14 +15,26 @@ const navigation = [
 ];
 
 const profilePath = (user) =>
-  user.role === "admin" ? "/admin" : user.role === "artisan" ? "/artisan" : "/";
+  user.role === "admin"
+    ? "/admin"
+    : user.role === "artisan"
+      ? "/artisan"
+      : user.role === "shg"
+        ? "/shg"
+      : ["buyer", "user"].includes(user.role)
+        ? "/user"
+        : "/";
 
 const profileLabel = (user) =>
   user.role === "admin"
     ? "Admin dashboard"
     : user.role === "artisan"
       ? "Artisan dashboard"
-      : "My profile";
+      : user.role === "shg"
+        ? "SHG dashboard"
+      : ["buyer", "user"].includes(user.role)
+        ? "User dashboard"
+        : "My profile";
 
 const getInitials = (name) =>
   (typeof name === "string" ? name : "")
@@ -144,7 +156,7 @@ function Navbar() {
               </NavLink>
 
               <NavLink
-                to="/register"
+                to="/register/other"
                 className="flex items-center gap-2 rounded-full bg-[#1d563b] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#16452f]"
               >
                 Join Gramsetu
